@@ -8,7 +8,7 @@ WordPress handles delivery, spam filtering and entry storage.
   (provision the stack, note the form ID and field keys, set `ALLOWED_ORIGINS`).
 - **Endpoint:** `POST {WP_URL}/wp-json/wp-fluent-forms-proxy/v1/forms/{FORM_ID}/submit` with a
   JSON body of the field keys. Configure `form.endpoint` and `form.fields` in the YAML
-  front matter of `content/kontakt.md`; `templates/contact-form.js` renders the form and
+  front matter of `content/kontakt/index.md`; `templates/contact-form.js` renders the form and
   `data-action`. Keep raw HTML out of SCM-managed Markdown. Field names must match the
   Fluent Form keys or the submission is rejected.
 - **Never embed `PROXY_API_KEY` in client code.** The browser submit relies on the proxy's

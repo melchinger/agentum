@@ -7,7 +7,7 @@
   "requiresModules": ["markdown-static"],
   "directories": ["content", "assets/js", "templates", "docs"],
   "requiredFiles": [
-    "content/kontakt.md",
+    "content/kontakt/index.md",
     "assets/js/contact.js",
     "templates/contact-form.js",
     "docs/headless-wp-forms.md"

@@ -1,0 +1,66 @@
+# Maintain website content
+
+The website is maintained as structured Markdown below `content/`. The build writes the public site to `dist/`; never edit `dist/` directly.
+
+## Page folders and `index.md`
+
+Each page should have its own folder and an `index.md` file:
+
+```text
+content/
+  startseite/index.md       # slug: "" -> /
+  about/index.md            # slug: about -> /about/
+  datenschutz/index.md      # slug: privacy -> /privacy/
+  kontakt/index.md          # optional, supplied by a form module
+```
+
+Legacy Markdown files directly below `content/` are still built when they contain page front matter, but new pages should use folders. Supporting Markdown for collections or examples may live below a page folder; files without both `slug` and `title` are not rendered as pages.
+
+## YAML and Markdown contract
+
+A page starts with YAML front matter between `---` delimiters, followed by ordinary Markdown:
+
+```md
+---
+slug: about
+title: About us
+description: A short search-result description.
+hero_title: About us
+hero_sub: What we do and why.
+noindex: false
+sitemap: true
+---
+
+Page text starts here.
+```
+
+Use the fields declared under `x-agentum.pages.fields` in `content-schema.json`. Only `body` is a Markdown field. Do not add raw HTML or task lists: the build warns in compatibility mode and `npm run validate:content` rejects them in strict mode.
+
+## Images and downloads
+
+Store editable images in `assets/images/` and downloads in `assets/downloads/`. Both directories are declared in `x-agentum.assets.writable`. Link to them from Markdown with public paths such as `/images/team.webp` or `/downloads/report.pdf`. Use meaningful image alternative text and do not commit secrets.
+
+## Editing with SCM
+
+Configure SCM with `contentDir=content`, `buildCommand=npm run build`, and `buildDir=dist`. Pages are editable according to `x-agentum.pages`; `site.md` is locked for normal editorial page maintenance and `content-schema.json` is outside the page tree. Site administrators maintain those technical files when navigation, global metadata, or the editing contract changes.
+
+## Technical files
+
+- `content/site.md` contains navigation, footer, contact details, and global metadata.
+- `content-schema.json` is the strict SCM contract and the build-time field schema.
+- `templates/` controls HTML structure.
+- `assets/styles.css` controls presentation.
+- `build.js` is generator code.
+
+Editors should normally change page `index.md` files and writable assets only.
+
+## Optional collections
+
+Repeatable editorial entries are not pages. Add them deliberately under `x-agentum.collections` in `content-schema.json`, using only fields supported by SCM. A collection needs a label, path, title field, and field definitions. If it contains image or file uploads, add every upload target to `x-agentum.assets.writable` and use the same target in the collection field. Collection Markdown uses the field name `body`; no other collection field may use type `markdown`.
+
+After contract changes, validate them against the current SCM parser and run:
+
+```sh
+npm run validate:content
+npm run build
+```

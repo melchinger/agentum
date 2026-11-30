@@ -2,15 +2,17 @@
 
 This site is a flat-file static site. There is no framework and no server runtime.
 
-- **Content is data.** Every page is a `content/*.md` file: YAML front matter (title,
-  slug, hero fields, description) plus a Markdown body. `content/site.md` is special —
+- **Content is data.** Every new page uses `content/<page>/index.md`: YAML front matter
+  (title, slug, hero fields, description) plus a Markdown body. Legacy root-level page files
+  remain buildable. Markdown without both `slug` and `title` is treated as supporting content,
+  not a page. `content/site.md` is special —
   it holds site-wide settings (nav, footer, contact) and is not rendered as a page.
   `content-schema.json` is the machine-readable, SCM-facing contract for these fields.
   Known fields are type-checked; unknown fields remain allowed for backward-compatible
   extensions and optional modules.
 - **`slug` decides the URL.** `slug: about` → `/about/`; `slug: ""` → `/`. A new page is
-  a new `.md` file; nothing else to register.
-- **SCM-safe content only.** Keep `content/*.md` compatible with the SCM editor: YAML
+  a new folder with `index.md`; nothing else to register.
+- **SCM-safe content only.** Keep page Markdown compatible with the SCM editor: YAML
   front matter plus ordinary Markdown, without raw HTML or task lists. Quote YAML 1.1-like
   string values such as `on`, `off`, `yes`, and `no` so an editor cannot change their type.
   `npm run build` remains compatibility-first and warns about contract violations;
@@ -26,12 +28,13 @@ This site is a flat-file static site. There is no framework and no server runtim
   generated — never edit it and never commit it. The build also generates `robots.txt`,
   `sitemap.xml`, `.well-known/security.txt` (when a valid contact e-mail exists), and the
   deployment header files `_headers` and `.htaccess`; keep these in deployed `dist/`. The
-  starter `content/privacy.md` is generated as a legal placeholder; replace it before launch.
+  starter `content/datenschutz/index.md` is generated as a legal placeholder; replace it before launch.
 - SCM onboarding uses `contentDir=content`, `buildCommand=npm run build`, and
-  `buildDir=dist`. SCM edits existing content; adding pages or assets remains a Git task.
+  `buildDir=dist`. The contract exposes editable page fields and writable `assets/images` and
+  `assets/downloads`; keep technical files locked. See `docs/inhalte-pflegen.md`.
 - The build removes nav links to pages that do not exist and adds a Contact link when a
   `kontakt` page is present, so the default scaffold does not publish a 404 navigation link.
-- If you add a `kontakt` page via a forms module, it lines up with the `Contact` nav entry
+- If you add `content/kontakt/index.md` via a forms module, it lines up with the `Contact` nav entry
   in `content/site.md`. If no forms module is installed, no Contact link is emitted.
 - The generated privacy page is a legal starter, not a finished legal notice. Replace its
   placeholders and describe the actual host, mail gateway, retention, and third-party services

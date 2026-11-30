@@ -1,15 +1,17 @@
 // Static site generator.
 //
-// Reads every content/*.md file (YAML front matter + Markdown body), renders it
-// through the plain-JS templates in templates/, and writes static HTML into dist/.
-// content/site.md holds site-wide settings (nav, footer, contact) and is not a page.
+// Reads page Markdown recursively below content/ (YAML front matter + Markdown
+// body), renders it through the plain-JS templates in templates/, and writes
+// static HTML into dist/. Page folders conventionally use index.md; legacy
+// root-level Markdown pages remain supported. content/site.md holds site-wide
+// settings (nav, footer, contact) and is not a page.
 // Everything in assets/ is copied verbatim into dist/.
 //
 // Usage:
 //   node build.js          build once
 //   node --watch build.js  rebuild on change (Node 18.11+)
 //
-// This file is scaffolding. Editors change content/*.md and assets/, not this script.
+// This file is scaffolding. Editors change page index.md files and assets/, not this script.
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -305,9 +307,13 @@ function build() {
   validateContentDocument(site, site.body_md, siteFile, schema, "site");
 
   const records = [...walk(CONTENT)]
-    .filter((file) => path.basename(file) !== "site.md")
-    .map((file) => {
-      const page = loadMarkdown(file);
+    .filter((file) => path.resolve(file) !== path.resolve(siteFile))
+    .map((file) => ({ file, page: loadMarkdown(file) }))
+    // Collections and editorial support files can live below page folders. A
+    // renderable page always declares both routing and display metadata.
+    .filter(({ page }) => Object.prototype.hasOwnProperty.call(page, "slug") &&
+      Object.prototype.hasOwnProperty.call(page, "title"))
+    .map(({ file, page }) => {
       validateContentDocument(page, page.body_md, file, schema, "page");
       const slug = safeSlug(page.slug, file);
       return { file, page, slug };

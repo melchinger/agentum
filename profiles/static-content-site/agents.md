@@ -1,10 +1,11 @@
 ## Profile: Static Content Site
 
-A flat-file website whose content is edited as Markdown. `content/*.md` (front matter +
-Markdown) builds to static HTML in `dist/` via `node build.js` — no framework, no runtime
-server for the pages themselves. Deploy `dist/` as static files.
+A flat-file website whose content is edited as Markdown. Structured page folders such as
+`content/about/index.md` (front matter + Markdown) build to static HTML in `dist/` via
+`node build.js` — no framework, no runtime server for the pages themselves. Deploy `dist/`
+as static files.
 
-- **Content is the interface.** SCM may edit existing `content/*.md`: use YAML front matter
+- **Content is the interface.** SCM may edit existing page `index.md` files: use YAML front matter
   and ordinary Markdown only, without raw HTML or task lists. Quote YAML 1.1-like strings
   (`on`, `off`, `yes`, `no`). Form configuration belongs under `form:` in front matter;
   `templates/contact-form.js` owns its markup. New pages and assets remain a Git task.
@@ -19,7 +20,7 @@ server for the pages themselves. Deploy `dist/` as static files.
   - `headless-wp-forms` — submits to a Fluent Forms endpoint via `wp-fluent-forms-proxy`.
     Use when a WordPress already exists.
 - **If you pick no forms module**, replace the `Contact` nav entry in `content/site.md`
-  with a `mailto:` link, or add your own `content/kontakt.md`, so it does not 404.
+  with a `mailto:` link, or add your own `content/kontakt/index.md`, so it does not 404.
 - Privacy matters here: external form gateways, embedded booking widgets and web fonts are
   all third-party data flows. Gate them and document them in the privacy page.
 - The profile includes security, privacy, performance, CI, and static SEO baselines. Keep the

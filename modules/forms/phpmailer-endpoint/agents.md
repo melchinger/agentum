@@ -1,6 +1,6 @@
 ### Module: PHPMailer Contact Endpoint
 
-Self-hosted contact form. `content/kontakt.md` contains only SCM-safe Markdown and YAML
+Self-hosted contact form. `content/kontakt/index.md` contains only SCM-safe Markdown and YAML
 form configuration; `templates/contact-form.js` renders a form that posts to
 `mail/send.php`, which sends mail over SMTP with PHPMailer. No third-party form service.
 

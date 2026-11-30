@@ -6,13 +6,27 @@
   "x-agentum": {
     "contractVersion": 1,
     "contentDir": "content",
-    "siteFile": "site.md",
-    "pagePattern": "**/*.md",
-    "validation": {
-      "defaultMode": "compatible",
-      "strictMode": "--strict-content",
-      "unknownFields": "allow",
-      "unsupportedMarkdown": "warn-by-default"
+    "languages": ["en"],
+    "pages": {
+      "editable": true,
+      "locked": ["site.md"],
+      "fields": [
+        { "name": "title", "type": "string", "label": "Page title", "required": true, "maxLength": 200 },
+        { "name": "description", "type": "text", "label": "SEO description", "maxLength": 320 },
+        { "name": "eyebrow", "type": "string", "label": "Eyebrow", "maxLength": 100 },
+        { "name": "hero_title", "type": "string", "label": "Hero title", "maxLength": 200 },
+        { "name": "hero_sub", "type": "text", "label": "Hero subtitle", "maxLength": 500 },
+        { "name": "og_image", "type": "string", "label": "Social image path", "maxLength": 300 },
+        { "name": "noindex", "type": "boolean", "label": "Hide from search engines", "default": false },
+        { "name": "sitemap", "type": "boolean", "label": "Include in sitemap", "default": true },
+        { "name": "body", "type": "markdown", "label": "Content", "toolbar": ["bold", "italic", "bulletList", "heading4", "link"] }
+      ]
+    },
+    "assets": {
+      "writable": ["assets/images", "assets/downloads"]
+    },
+    "branding": {
+      "name": "{{PROJECT_NAME}}"
     }
   },
   "$defs": {
