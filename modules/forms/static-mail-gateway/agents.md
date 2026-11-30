@@ -8,7 +8,7 @@ ship in this repo. This mirrors the cardcoaching/landing lead flow.
   `{ to, subject, body, fromName }`; success is HTTP 2xx with `{ "success": true }`. A
   same-origin `/mail/send` or a shared service both work.
 - **Configure** `form.endpoint` and `form.recipient` in the YAML front matter of
-  `content/kontakt.md`; `templates/contact-form.js` safely renders the required
+  `content/kontakt/index.md`; `templates/contact-form.js` safely renders the required
   `data-action` and `data-to` attributes. Keep raw HTML out of SCM-managed Markdown.
   Credentials live in the gateway, never in this repo.
 - **`assets/js/contact.js`** builds the message body from the fields, honours the `website`

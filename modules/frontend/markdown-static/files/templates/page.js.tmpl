@@ -53,5 +53,7 @@ ${contactForm(p.form)}
 </section>`);
   }
 
-  return parts.filter(Boolean).join("\n\n");
+  return `<article class="page">
+${parts.filter(Boolean).join("\n\n")}
+</article>`;
 };

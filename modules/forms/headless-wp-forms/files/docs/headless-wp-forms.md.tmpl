@@ -28,7 +28,7 @@ Success is HTTP 2xx. `assets/js/contact.js` posts the fields as JSON and treats 
 ## The API key must never reach the browser
 
 The proxy authenticates server-to-server calls with `X-API-Key: <PROXY_API_KEY>`. A static
-site has no server, so **do not embed the key in `content/kontakt.md` or `contact.js`** — it
+site has no server, so **do not embed the key in `content/kontakt/index.md` or `contact.js`** — it
 would be public. Two safe options:
 
 - **CORS-gated public submit (default here):** rely on the proxy's `ALLOWED_ORIGINS` and
@@ -40,5 +40,5 @@ would be public. Two safe options:
 
 ## Configure
 
-Set the WordPress host and `FORM_ID` in the form's `data-action` in `content/kontakt.md`,
+Set the WordPress host and `FORM_ID` in the form's `data-action` in `content/kontakt/index.md`,
 and align the input `name` attributes with your Fluent Form field keys.

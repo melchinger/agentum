@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const assert = require("node:assert/strict");
+const childProcess = require("node:child_process");
 const {
   applyOperations,
   collectOperations,
@@ -424,15 +425,21 @@ runTest("composes a static content site with a chosen mail strategy", () => {
     // The generator, its content and templates land at the repo root.
     assert.equal(fs.existsSync(path.join(targetDir, "build.js")), true);
     assert.equal(fs.existsSync(path.join(targetDir, "content", "site.md")), true);
-    assert.equal(fs.existsSync(path.join(targetDir, "content", "index.md")), true);
-    assert.equal(fs.existsSync(path.join(targetDir, "content", "privacy.md")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "content", "startseite", "index.md")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "content", "datenschutz", "index.md")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "content", "index.md")), false);
+    assert.equal(fs.existsSync(path.join(targetDir, "content", "privacy.md")), false);
     assert.equal(fs.existsSync(path.join(targetDir, "content-schema.json")), true);
     assert.equal(fs.existsSync(path.join(targetDir, "templates", "layout.js")), true);
     assert.equal(fs.existsSync(path.join(targetDir, "assets", "_headers")), true);
     assert.equal(fs.existsSync(path.join(targetDir, "assets", ".htaccess")), true);
     assert.equal(fs.existsSync(path.join(targetDir, "docs", "static-deployment.md")), true);
-    // The forms module owns the contact page and its PHP backend.
-    assert.equal(fs.existsSync(path.join(targetDir, "content", "kontakt.md")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "docs", "inhalte-pflegen.md")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "assets", "images", ".gitkeep")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "assets", "downloads", ".gitkeep")), true);
+    // The forms module owns the one contact page and its PHP backend.
+    assert.equal(fs.existsSync(path.join(targetDir, "content", "kontakt", "index.md")), true);
+    assert.equal(fs.existsSync(path.join(targetDir, "content", "kontakt.md")), false);
     assert.equal(fs.existsSync(path.join(targetDir, "mail", "send.php")), true);
     // Secrets are protected without a real config file shipping.
     assert.equal(fs.existsSync(path.join(targetDir, "mail", "config.inc.php")), false);
@@ -464,6 +471,60 @@ runTest("composes a static content site with a chosen mail strategy", () => {
     assert.doesNotMatch(buildScript, /path\.isAbsolute\(raw\)/);
     assert.equal(buildScript.includes("source.match(/^---\\r?\\n"), true);
     assert.doesNotMatch(buildScript, /source\.match\([^\n]*\/m\)/);
+
+    const contract = JSON.parse(fs.readFileSync(path.join(targetDir, "content-schema.json"), "utf8"));
+    assert.equal(contract["x-agentum"].contractVersion, 1);
+    assert.deepEqual(contract["x-agentum"].languages, ["en"]);
+    assert.deepEqual(contract["x-agentum"].pages.locked, ["site.md"]);
+    assert.deepEqual(contract["x-agentum"].assets.writable, ["assets/images", "assets/downloads"]);
+    assert.deepEqual(
+      contract["x-agentum"].pages.fields.map((field) => [field.name, field.type]),
+      [
+        ["title", "string"], ["description", "text"], ["eyebrow", "string"],
+        ["hero_title", "string"], ["hero_sub", "text"], ["og_image", "string"],
+        ["noindex", "boolean"], ["sitemap", "boolean"], ["body", "markdown"]
+      ]
+    );
+  });
+});
+
+runTest("markdown-static builds page folders and skips editorial non-pages", () => {
+  withTempDir((tempDir) => {
+    const targetDir = path.join(tempDir, "site");
+    const result = collectCompositionOperations(repoRoot, {
+      targetDir,
+      projectName: "Structured Site",
+      profile: "static-content-site",
+      modules: [],
+      policies: []
+    });
+    applyOperations(targetDir, result.operations);
+
+    const jsonDocument = (frontmatter, body = "") => `---\n${JSON.stringify(frontmatter)}\n---\n\n${body}\n`;
+    fs.writeFileSync(path.join(targetDir, "content", "site.md"), jsonDocument({
+      meta: { site_name: "Structured Site", site_title: "Structured Site", lang: "en", base_url: "https://example.test/" },
+      nav: [],
+      contact: {},
+      footer: {}
+    }));
+    fs.writeFileSync(path.join(targetDir, "content", "startseite", "index.md"), jsonDocument({ slug: "", title: "Home" }, "Home body"));
+    fs.writeFileSync(path.join(targetDir, "content", "datenschutz", "index.md"), jsonDocument({ slug: "privacy", title: "Privacy" }, "Privacy body"));
+    fs.mkdirSync(path.join(targetDir, "content", "about", "entries"), { recursive: true });
+    fs.writeFileSync(path.join(targetDir, "content", "about", "index.md"), jsonDocument({ slug: "about", title: "About" }, "About body"));
+    fs.writeFileSync(path.join(targetDir, "content", "about", "entries", "item.md"), jsonDocument({ label: "Editorial entry" }, "Must not become a page"));
+
+    const markedDir = path.join(targetDir, "node_modules", "marked");
+    const yamlDir = path.join(targetDir, "node_modules", "yaml");
+    fs.mkdirSync(markedDir, { recursive: true });
+    fs.mkdirSync(yamlDir, { recursive: true });
+    fs.writeFileSync(path.join(markedDir, "index.js"), `class Renderer {}\nconst marked = { Renderer, setOptions() {}, parse(value) { return '<p>' + value + '</p>'; }, lexer() { return []; } };\nmodule.exports = { marked };\n`);
+    fs.writeFileSync(path.join(yamlDir, "index.js"), `module.exports = { parse: JSON.parse };\n`);
+
+    const output = childProcess.execFileSync(process.execPath, ["build.js"], { cwd: targetDir, encoding: "utf8" });
+    assert.match(output, /3 page\(s\) built/);
+    assert.equal(fs.existsSync(path.join(targetDir, "dist", "about", "index.html")), true);
+    assert.match(fs.readFileSync(path.join(targetDir, "dist", "about", "index.html"), "utf8"), /About body/);
+    assert.doesNotMatch(fs.readFileSync(path.join(targetDir, "dist", "index.html"), "utf8"), /Must not become a page/);
   });
 });
 
@@ -482,7 +543,7 @@ runTest("static content forms are SCM-safe and render from front matter", () => 
 
       const pkg = JSON.parse(fs.readFileSync(path.join(targetDir, "package.json"), "utf8"));
       assert.equal(pkg.scripts.build, "node build.js");
-      const contactPath = path.join(targetDir, "content", "kontakt.md");
+      const contactPath = path.join(targetDir, "content", "kontakt", "index.md");
       const rendererPath = path.join(targetDir, "templates", "contact-form-renderer.js");
       const formPath = path.join(targetDir, "templates", "contact-form.js");
       assert.equal(fs.existsSync(rendererPath), true);

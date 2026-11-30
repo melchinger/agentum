@@ -1,5 +1,5 @@
 // Page shell: <head>, header/nav, footer. Holds no content of its own —
-// everything visible comes from content/*.md. CommonJS so `node build.js`
+// everything visible comes from structured Markdown content. CommonJS so `node build.js`
 // can require() it without any build step.
 
 const esc = (value = "") =>
@@ -84,6 +84,8 @@ ${image ? `<meta property="og:image" content="${esc(image)}">\n<meta property="o
 </head>
 <body>
 
+<a class="skip-link" href="#main">Skip to main content</a>
+
 <header class="site-header">
   <div class="container">
     <a class="brand" href="/">${esc(meta.site_name || "")}</a>
@@ -95,7 +97,7 @@ ${image ? `<meta property="og:image" content="${esc(image)}">\n<meta property="o
   </div>
 </header>
 
-<main>
+<main id="main">
 ${body}
 </main>
 
