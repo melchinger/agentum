@@ -27,6 +27,8 @@ const ASSETS = path.join(ROOT, "assets");
 const DIST = path.join(ROOT, "dist");
 const CONTENT_SCHEMA_FILE = path.join(ROOT, "content-schema.json");
 const STRICT_CONTENT = process.argv.includes("--strict-content");
+const STAGING = process.argv.includes("--staging") || process.argv.includes("--preview");
+const SUPPORT_DIR_NAMES = new Set(["blocks", "bloecke", "diagram", "diagrams", "technical", "technik"]);
 
 const escapeHtml = (value = "") => String(value)
   .replaceAll("&", "&amp;")
@@ -134,11 +136,108 @@ function validateContentDocument(data, body, file, schema, role) {
 }
 
 function* walk(dir) {
+  if (!fs.existsSync(dir)) return;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name.startsWith("_")) continue;
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) yield* walk(full);
     else if (entry.name.endsWith(".md")) yield full;
   }
+}
+
+function isVisible(document) {
+  return document.sichtbar !== false;
+}
+
+function validateVisibility(document, file) {
+  if (Object.prototype.hasOwnProperty.call(document, "sichtbar") && typeof document.sichtbar !== "boolean") {
+    const message = `${file}: frontmatter.sichtbar must be boolean`;
+    if (STRICT_CONTENT) throw new Error(message);
+    console.warn(`WARN ${message}`);
+  }
+}
+
+function loadEntries(dir, schema, role) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md") && !entry.name.startsWith("_"))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+    .map((entry) => {
+      const file = path.join(dir, entry.name);
+      const document = loadMarkdown(file);
+      validateContentDocument(document, document.body_md, file, schema, role);
+      if (!schema?.$defs?.[role]) validateVisibility(document, file);
+      return { ...document, _file: file };
+    });
+}
+
+function pageBlocks(pageFile, schema) {
+  const pageDir = path.dirname(pageFile);
+  const blocks = ["blocks", "bloecke"].flatMap((name) => loadEntries(path.join(pageDir, name), schema, "block"));
+  return STAGING ? blocks : blocks.filter(isVisible);
+}
+
+function safeContentPath(relativePath, label) {
+  const normalized = String(relativePath || "").replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+  if (!normalized || normalized.split("/").some((part) => !part || part === "." || part === "..")) {
+    throw new Error(`${label}: unsafe collection path "${relativePath}"`);
+  }
+  const resolved = path.resolve(CONTENT, ...normalized.split("/"));
+  if (!resolved.startsWith(`${path.resolve(CONTENT)}${path.sep}`)) {
+    throw new Error(`${label}: collection path escapes content/`);
+  }
+  return resolved;
+}
+
+function collectionFieldSchema(collection) {
+  const properties = {};
+  const required = [];
+  for (const field of Array.isArray(collection.fields) ? collection.fields : []) {
+    if (!field || typeof field.name !== "string" || field.name === "body") continue;
+    const type = field.type === "boolean" ? "boolean" : field.type === "number" ? "number" : "string";
+    properties[field.name] = { type };
+    if (field.required === true) required.push(field.name);
+  }
+  if (!properties.sichtbar) properties.sichtbar = { type: "boolean" };
+  return { type: "object", properties, required, additionalProperties: true };
+}
+
+function loadCollections(schema) {
+  const declarations = schema?.["x-agentum"]?.collections;
+  if (!declarations || typeof declarations !== "object" || Array.isArray(declarations)) return {};
+  const languages = schema?.["x-agentum"]?.languages || [];
+  const result = {};
+  for (const [key, collection] of Object.entries(declarations).sort(([a], [b]) => a.localeCompare(b))) {
+    if (!collection || typeof collection.path !== "string") continue;
+    const variants = collection.path.includes("{lang}")
+      ? languages.map((language) => [language, collection.path.replaceAll("{lang}", language)])
+      : [["*", collection.path]];
+    result[key] = { declaration: collection, entries: {} };
+    for (const [language, relativePath] of variants) {
+      const dir = safeContentPath(relativePath, `collection ${key}`);
+      const entries = loadEntries(dir, { $defs: { collectionEntry: collectionFieldSchema(collection) } }, "collectionEntry");
+      result[key].entries[language] = STAGING ? entries : entries.filter(isVisible);
+    }
+  }
+  return result;
+}
+
+function collectionsForPage(page, collections, schema, site) {
+  const requested = Array.isArray(page.collections) ? page.collections : [];
+  const language = String(page.lang || site?.meta?.lang || schema?.["x-agentum"]?.languages?.[0] || "");
+  return requested.flatMap((key) => {
+    const collection = collections[key];
+    if (!collection) {
+      console.warn(`WARN page requests undeclared collection "${key}"`);
+      return [];
+    }
+    return [{
+      key,
+      label: collection.declaration.label || key,
+      titleField: collection.declaration.titleField || "title",
+      entries: collection.entries[language] || collection.entries["*"] || [],
+    }];
+  });
 }
 
 function copyDir(src, dest) {
@@ -282,11 +381,14 @@ function writeSecurityHeaders(site, pages) {
 function writeDiscoveryFiles(site, pages) {
   const baseUrl = normalizedBaseUrl(site);
   const sitemapUrl = baseUrl ? `${baseUrl}sitemap.xml` : "/sitemap.xml";
-  const publicPages = pages.filter(({ page }) => page.noindex !== true && page.sitemap !== false);
+  const publicPages = STAGING ? [] : pages.filter(({ page }) => page.noindex !== true && page.sitemap !== false);
   const urls = publicPages.map(({ slug }) => `  <url><loc>${xmlEscape(pageUrl(baseUrl, slug))}</loc></url>`).join("\n");
   const sitemap = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
   fs.writeFileSync(path.join(DIST, "sitemap.xml"), sitemap);
-  fs.writeFileSync(path.join(DIST, "robots.txt"), `User-agent: *\nAllow: /\n\nSitemap: ${sitemapUrl}\n`);
+  fs.writeFileSync(
+    path.join(DIST, "robots.txt"),
+    STAGING ? "User-agent: *\nDisallow: /\n" : `User-agent: *\nAllow: /\n\nSitemap: ${sitemapUrl}\n`
+  );
 
   const email = String(site?.contact?.email || "").trim();
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -300,23 +402,70 @@ function writeDiscoveryFiles(site, pages) {
   }
 }
 
+function plainText(html) {
+  return String(html || "")
+    .replace(/<(script|style|svg)[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replaceAll("&nbsp;", " ")
+    .replaceAll("&amp;", "&")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&#39;", "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function writeSearchIndex(entries) {
+  const sorted = entries.sort((a, b) => a.url.localeCompare(b.url) || a.title.localeCompare(b.title));
+  fs.writeFileSync(path.join(DIST, "search-index.json"), `${JSON.stringify(sorted, null, 2)}\n`);
+}
+
+function isPageCandidate(file, collectionRoots) {
+  const relative = path.relative(CONTENT, file);
+  const parts = relative.split(path.sep);
+  if (parts.some((part, index) => index < parts.length - 1 && (part.startsWith("_") || SUPPORT_DIR_NAMES.has(part)))) return false;
+  const resolved = path.resolve(file);
+  if ([...collectionRoots].some((root) => resolved.startsWith(`${root}${path.sep}`))) return false;
+  return parts.length === 1 || path.basename(file) === "index.md";
+}
+
+function declaredCollectionRoots(schema) {
+  const declarations = schema?.["x-agentum"]?.collections || {};
+  const languages = schema?.["x-agentum"]?.languages || [];
+  const roots = new Set();
+  for (const collection of Object.values(declarations)) {
+    if (!collection || typeof collection.path !== "string") continue;
+    const paths = collection.path.includes("{lang}")
+      ? languages.map((language) => collection.path.replaceAll("{lang}", language))
+      : [collection.path];
+    for (const relativePath of paths) roots.add(safeContentPath(relativePath, "collection"));
+  }
+  return roots;
+}
+
 function build() {
   const schema = readContentSchema();
   const siteFile = path.join(CONTENT, "site.md");
   const site = loadMarkdown(siteFile);
   validateContentDocument(site, site.body_md, siteFile, schema, "site");
 
+  const collectionRoots = declaredCollectionRoots(schema);
+  const collections = loadCollections(schema);
   const records = [...walk(CONTENT)]
     .filter((file) => path.resolve(file) !== path.resolve(siteFile))
+    .filter((file) => isPageCandidate(file, collectionRoots))
     .map((file) => ({ file, page: loadMarkdown(file) }))
-    // Collections and editorial support files can live below page folders. A
-    // renderable page always declares both routing and display metadata.
+    // Page visibility is schema-prepared only in this slice. Even sichtbar:false
+    // pages remain routable; visibility applies to blocks and collection entries.
     .filter(({ page }) => Object.prototype.hasOwnProperty.call(page, "slug") &&
       Object.prototype.hasOwnProperty.call(page, "title"))
     .map(({ file, page }) => {
       validateContentDocument(page, page.body_md, file, schema, "page");
       const slug = safeSlug(page.slug, file);
-      return { file, page, slug };
+      const blocks = pageBlocks(file, schema);
+      const pageCollections = collectionsForPage(page, collections, schema, site);
+      return { file, page: { ...page, blocks }, collections: pageCollections, slug };
     });
   validateUniqueSlugs(records);
   cleanDist();
@@ -331,28 +480,35 @@ function build() {
 
   let count = 0;
   const pages = [];
-  for (const { page: p, slug } of records) {
+  const searchEntries = [];
+  for (const { page: p, collections: pageCollections, slug } of records) {
+    const renderContext = { staging: STAGING, blocks: p.blocks, collections: pageCollections };
+    const body = page(renderedSite, p, renderContext);
     const html = layout(renderedSite, {
       title: p.title,
       description: p.description || (site.meta && site.meta.description) || "",
       slug,
-      noindex: p.noindex === true,
+      noindex: p.noindex === true || STAGING,
       ogImage: p.og_image || (site.meta && site.meta.og_image) || "",
-      body: page(renderedSite, p),
+      body,
     });
 
     const outDir = slug === "" ? DIST : path.join(DIST, slug);
     fs.mkdirSync(outDir, { recursive: true });
     fs.writeFileSync(path.join(outDir, "index.html"), html);
     pages.push({ slug, page: p });
+    if (p.noindex !== true) {
+      searchEntries.push({ url: pageUrl("", slug), title: p.title, text: plainText(body) });
+    }
     count += 1;
     console.log(`OK  /${slug}`);
   }
 
   copyDir(ASSETS, DIST);
+  writeSearchIndex(searchEntries);
   writeSecurityHeaders(site, pages);
   writeDiscoveryFiles(site, pages);
-  console.log(`\n${count} page(s) built -> dist/`);
+  console.log(`\n${count} page(s) built -> dist/${STAGING ? " (staging)" : ""}`);
 }
 
 build();

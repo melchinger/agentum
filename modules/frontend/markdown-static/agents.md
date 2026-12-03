@@ -18,6 +18,16 @@ This site is a flat-file static site. There is no framework and no server runtim
   `npm run build` remains compatibility-first and warns about contract violations;
   `npm run validate:content` enables strict validation and fails on them. This lets
   existing repositories migrate without making their first normal build fail.
+- **Build-time visibility is centralized.** Markdown blocks in `content/<page>/blocks/`
+  (the legacy-compatible alias `bloecke/` is also supported) and entries in declared
+  `x-agentum.collections` may set the Boolean frontmatter field `sichtbar: false`.
+  Missing or `true` means visible. Production builds omit hidden blocks and collection
+  entries before sections, rendering, and search indexing; `node build.js --staging`
+  (or `--preview`) includes them and passes `staging: true` explicitly to the page
+  renderer. Page files expose the same schema field but are not suppressed yet.
+  A string such as `sichtbar: "false"` only warns during the compatibility build and
+  fails `npm run validate:content`. The SCM-side partner contract is
+  `scm/docs/implementation-order-visibility.md`; keep UI/workflow behavior there.
 - **Templates are plain JS.** `templates/layout.js` and `templates/page.js` own structure.
   Form modules add `templates/contact-form.js`; a page opts in with a `form:` mapping in
   front matter. Never put form HTML in Markdown.
@@ -27,7 +37,8 @@ This site is a flat-file static site. There is no framework and no server runtim
   rebuilds after content, asset, or template changes. Serve `dist/` as static files. `dist/` is
   generated — never edit it and never commit it. The build also generates `robots.txt`,
   `sitemap.xml`, `.well-known/security.txt` (when a valid contact e-mail exists), and the
-  deployment header files `_headers` and `.htaccess`; keep these in deployed `dist/`. The
+  deployment header files `_headers` and `.htaccess`, plus deterministic
+  `search-index.json`; keep these in deployed `dist/`. The
   starter `content/datenschutz/index.md` is generated as a legal placeholder; replace it before launch.
 - SCM onboarding uses `contentDir=content`, `buildCommand=npm run build`, and
   `buildDir=dist`. The contract exposes editable page fields and writable `assets/images` and

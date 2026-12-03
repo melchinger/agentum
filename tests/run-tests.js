@@ -452,6 +452,7 @@ runTest("composes a static content site with a chosen mail strategy", () => {
     assert.equal(pkg.dependencies.marked, "^18.1.3");
     assert.equal(pkg.dependencies.yaml, "^2.9.1");
     assert.equal(pkg.scripts.build, "node build.js");
+    assert.equal(pkg.scripts["build:staging"], "node build.js --staging");
     assert.equal(pkg.scripts["validate:content"], "node build.js --strict-content");
     assert.equal(pkg.scripts.test, "node --test");
 
@@ -482,7 +483,7 @@ runTest("composes a static content site with a chosen mail strategy", () => {
       [
         ["title", "string"], ["description", "text"], ["eyebrow", "string"],
         ["hero_title", "string"], ["hero_sub", "text"], ["og_image", "string"],
-        ["noindex", "boolean"], ["sitemap", "boolean"], ["body", "markdown"]
+        ["sichtbar", "boolean"], ["noindex", "boolean"], ["sitemap", "boolean"], ["body", "markdown"]
       ]
     );
   });
@@ -525,6 +526,95 @@ runTest("markdown-static builds page folders and skips editorial non-pages", () 
     assert.equal(fs.existsSync(path.join(targetDir, "dist", "about", "index.html")), true);
     assert.match(fs.readFileSync(path.join(targetDir, "dist", "about", "index.html"), "utf8"), /About body/);
     assert.doesNotMatch(fs.readFileSync(path.join(targetDir, "dist", "index.html"), "utf8"), /Must not become a page/);
+  });
+});
+
+runTest("markdown-static applies block and collection visibility before rendering and search", () => {
+  withTempDir((tempDir) => {
+    const targetDir = path.join(tempDir, "site");
+    const result = collectCompositionOperations(repoRoot, {
+      targetDir,
+      projectName: "Visibility Site",
+      profile: "static-content-site",
+      modules: [],
+      policies: []
+    });
+    applyOperations(targetDir, result.operations);
+
+    const jsonDocument = (frontmatter, body = "") => `---\n${JSON.stringify(frontmatter)}\n---\n\n${body}\n`;
+    fs.writeFileSync(path.join(targetDir, "content", "site.md"), jsonDocument({
+      meta: { site_name: "Visibility Site", site_title: "Visibility Site", lang: "en", base_url: "https://example.test/" },
+      nav: [], contact: {}, footer: {}
+    }));
+    fs.writeFileSync(path.join(targetDir, "content", "startseite", "index.md"), jsonDocument({ slug: "", title: "Home" }, "Unchanged page body"));
+    fs.writeFileSync(path.join(targetDir, "content", "datenschutz", "index.md"), jsonDocument({
+      slug: "privacy", title: "Privacy", sichtbar: false, collections: ["updates"]
+    }));
+
+    const blockDir = path.join(targetDir, "content", "datenschutz", "blocks");
+    fs.mkdirSync(blockDir, { recursive: true });
+    fs.writeFileSync(path.join(blockDir, "01-hidden.md"), jsonDocument({ title: "Hidden block", sichtbar: false }, "Hidden block text"));
+
+    const collectionDir = path.join(targetDir, "content", "updates");
+    fs.mkdirSync(collectionDir, { recursive: true });
+    fs.writeFileSync(path.join(collectionDir, "01-visible.md"), jsonDocument({ title: "Visible entry" }, "Visible collection text"));
+    fs.writeFileSync(path.join(collectionDir, "02-hidden.md"), jsonDocument({ title: "Hidden entry", sichtbar: false }, "Hidden collection text"));
+    fs.mkdirSync(path.join(targetDir, "content", "_support"), { recursive: true });
+    fs.writeFileSync(path.join(targetDir, "content", "_support", "index.md"), jsonDocument({ slug: "accidental", title: "Technical" }, "Must not render"));
+    fs.mkdirSync(path.join(targetDir, "content", "diagram"), { recursive: true });
+    fs.writeFileSync(path.join(targetDir, "content", "diagram", "index.md"), jsonDocument({ slug: "diagram", title: "Diagram" }, "Must not render"));
+
+    const schemaPath = path.join(targetDir, "content-schema.json");
+    const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+    schema["x-agentum"].collections.updates = {
+      label: "Updates",
+      path: "updates",
+      titleField: "title",
+      fields: [
+        { name: "title", type: "string", label: "Title", required: true },
+        schema["x-agentum"].standardFields.visibility,
+        { name: "body", type: "markdown", label: "Content" }
+      ]
+    };
+    fs.writeFileSync(schemaPath, `${JSON.stringify(schema, null, 2)}\n`);
+
+    const markedDir = path.join(targetDir, "node_modules", "marked");
+    const yamlDir = path.join(targetDir, "node_modules", "yaml");
+    fs.mkdirSync(markedDir, { recursive: true });
+    fs.mkdirSync(yamlDir, { recursive: true });
+    fs.writeFileSync(path.join(markedDir, "index.js"), `class Renderer {}\nconst marked = { Renderer, setOptions() {}, parse(value) { return value ? '<p>' + value + '</p>' : ''; }, lexer() { return []; } };\nmodule.exports = { marked };\n`);
+    fs.writeFileSync(path.join(yamlDir, "index.js"), `module.exports = { parse: JSON.parse };\n`);
+
+    childProcess.execFileSync(process.execPath, ["build.js"], { cwd: targetDir, encoding: "utf8" });
+    const home = fs.readFileSync(path.join(targetDir, "dist", "index.html"), "utf8");
+    const privacy = fs.readFileSync(path.join(targetDir, "dist", "privacy", "index.html"), "utf8");
+    const productionSearch = fs.readFileSync(path.join(targetDir, "dist", "search-index.json"), "utf8");
+    assert.match(home, /Unchanged page body/);
+    assert.match(privacy, /Visible entry/);
+    assert.match(privacy, /Visible collection text/);
+    assert.doesNotMatch(privacy, /Hidden block|Hidden collection/);
+    assert.doesNotMatch(productionSearch, /Hidden block|Hidden collection/);
+    assert.match(productionSearch, /Visible collection text/);
+    assert.doesNotMatch(privacy, /<section class="section">/, "hidden-only blocks must not emit an empty generic section");
+    assert.equal(fs.existsSync(path.join(targetDir, "dist", "accidental", "index.html")), false);
+    assert.equal(fs.existsSync(path.join(targetDir, "dist", "diagram", "index.html")), false);
+
+    childProcess.execFileSync(process.execPath, ["build.js", "--staging"], { cwd: targetDir, encoding: "utf8" });
+    const staging = fs.readFileSync(path.join(targetDir, "dist", "privacy", "index.html"), "utf8");
+    const stagingSearch = fs.readFileSync(path.join(targetDir, "dist", "search-index.json"), "utf8");
+    assert.match(staging, /data-build-mode="staging"/);
+    assert.match(fs.readFileSync(path.join(targetDir, "dist", "robots.txt"), "utf8"), /Disallow: \/\n/);
+    assert.match(staging, /Hidden block text/);
+    assert.match(staging, /Hidden collection text/);
+    assert.match(stagingSearch, /Hidden block text/);
+    assert.match(stagingSearch, /Hidden collection text/);
+
+    fs.writeFileSync(path.join(blockDir, "01-hidden.md"), jsonDocument({ title: "Hidden block", sichtbar: "false" }, "Wrong type"));
+    assert.doesNotThrow(() => childProcess.execFileSync(process.execPath, ["build.js"], { cwd: targetDir, encoding: "utf8", stdio: "pipe" }));
+    assert.throws(
+      () => childProcess.execFileSync(process.execPath, ["build.js", "--strict-content"], { cwd: targetDir, encoding: "utf8", stdio: "pipe" }),
+      /Command failed/
+    );
   });
 });
 

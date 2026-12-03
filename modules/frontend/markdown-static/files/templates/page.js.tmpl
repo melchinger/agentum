@@ -25,7 +25,41 @@ function heroHtml(p) {
 </section>`;
 }
 
-module.exports = function page(site, p) {
+function contentSection(body, className = "prose") {
+  if (!body || !body.trim()) return "";
+  return `<section class="section">
+  <div class="container">
+    <div class="${className}">
+${body}
+    </div>
+  </div>
+</section>`;
+}
+
+function blockHtml(block) {
+  const body = [block.title ? `<h2>${esc(block.title)}</h2>` : "", block.body_html || ""].filter(Boolean).join("\n");
+  return contentSection(body, "prose content-block");
+}
+
+function collectionHtml(collection) {
+  if (!collection.entries.length) return "";
+  const items = collection.entries.map((entry) => {
+    const title = entry[collection.titleField] || entry.title || entry.name || entry.label || "";
+    return `<article class="collection-entry">
+      ${title ? `<h3>${esc(title)}</h3>` : ""}
+      ${entry.body_html || ""}
+    </article>`;
+  }).join("\n");
+  return `<section class="section collection" data-collection="${esc(collection.key)}">
+  <div class="container">
+    <h2>${esc(collection.label)}</h2>
+${items}
+  </div>
+</section>`;
+}
+
+module.exports = function page(site, p, context = {}) {
+  const { staging = false, blocks = [], collections = [] } = context;
   const parts = [heroHtml(p)];
   const hasForm = Object.prototype.hasOwnProperty.call(p, "form");
 
@@ -35,15 +69,9 @@ module.exports = function page(site, p) {
     );
   }
 
-  if (p.body_html && p.body_html.trim()) {
-    parts.push(`<section class="section">
-  <div class="container">
-    <div class="prose">
-${p.body_html}
-    </div>
-  </div>
-</section>`);
-  }
+  parts.push(contentSection(p.body_html));
+  parts.push(...blocks.map(blockHtml));
+  parts.push(...collections.map(collectionHtml));
 
   if (hasForm) {
     parts.push(`<section class="section">
@@ -53,7 +81,7 @@ ${contactForm(p.form)}
 </section>`);
   }
 
-  return `<article class="page">
+  return `<article class="page"${staging ? ' data-build-mode="staging"' : ""}>
 ${parts.filter(Boolean).join("\n\n")}
 </article>`;
 };

@@ -36,6 +36,35 @@ Page text starts here.
 
 Use the fields declared under `x-agentum.pages.fields` in `content-schema.json`. Only `body` is a Markdown field. Do not add raw HTML or task lists: the build warns in compatibility mode and `npm run validate:content` rejects them in strict mode.
 
+## Visibility in production and staging
+
+Blocks and declared collection entries are public by default. To keep one in the
+repository without publishing it, use a real YAML Boolean:
+
+```md
+---
+title: Draft announcement
+sichtbar: false
+---
+
+This text is available for editorial review.
+```
+
+`npm run build` excludes hidden blocks and collection entries before HTML sections and
+`search-index.json` are created. `node build.js --staging` (or `--preview`) includes
+hidden content for review. Do not write `sichtbar: "false"`: the quoted value is a
+string, which warns in the compatibility build and fails `npm run validate:content`.
+A missing field and `sichtbar: true` both mean visible.
+
+Page files offer the same field in the schema for forward compatibility, but page-level
+suppression is intentionally not active yet. The SCM implementation partner for this
+contract is `scm/docs/implementation-order-visibility.md`; cookies, tracking, roles, and
+runtime visibility do not belong in the static site.
+
+Optional page blocks are Markdown files in `content/<page>/blocks/` (also accepting
+`bloecke/`). Hidden blocks are filtered before sections are assembled, so they do not
+leave empty containers.
+
 ## Images and downloads
 
 Store editable images in `assets/images/` and downloads in `assets/downloads/`. Both directories are declared in `x-agentum.assets.writable`. Link to them from Markdown with public paths such as `/images/team.webp` or `/downloads/report.pdf`. Use meaningful image alternative text and do not commit secrets.
@@ -56,7 +85,12 @@ Editors should normally change page `index.md` files and writable assets only.
 
 ## Optional collections
 
-Repeatable editorial entries are not pages. Add them deliberately under `x-agentum.collections` in `content-schema.json`, using only fields supported by SCM. A collection needs a label, path, title field, and field definitions. If it contains image or file uploads, add every upload target to `x-agentum.assets.writable` and use the same target in the collection field. Collection Markdown uses the field name `body`; no other collection field may use type `markdown`.
+Repeatable editorial entries are not pages. Add them deliberately under `x-agentum.collections` in `content-schema.json`, using only fields supported by SCM. A collection needs a label, path, title field, and field definitions. Paths may contain a simple `{lang}` placeholder. Copy `x-agentum.standardFields.visibility` into the collection's `fields` array to expose the standard `Öffentlich sichtbar` control. If it contains image or file uploads, add every upload target to `x-agentum.assets.writable` and use the same target in the collection field. Collection Markdown uses the field name `body`; no other collection field may use type `markdown`.
+
+A page renders collections named in its `collections` frontmatter array, for example
+`collections: [news]`. The generic renderer uses the collection label and title field;
+undeclared folders and underscore-prefixed or technical support directories are not
+turned into pages or entries.
 
 After contract changes, validate them against the current SCM parser and run:
 

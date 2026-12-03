@@ -21,6 +21,7 @@
   },
   "npmScripts": {
     "build": "node build.js",
+    "build:staging": "node build.js --staging",
     "validate:content": "node build.js --strict-content"
   },
   "ciScripts": ["build", "validate:content"],

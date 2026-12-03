@@ -17,6 +17,7 @@
         { "name": "hero_title", "type": "string", "label": "Hero title", "maxLength": 200 },
         { "name": "hero_sub", "type": "text", "label": "Hero subtitle", "maxLength": 500 },
         { "name": "og_image", "type": "string", "label": "Social image path", "maxLength": 300 },
+        { "name": "sichtbar", "type": "boolean", "label": "Öffentlich sichtbar", "default": true },
         { "name": "noindex", "type": "boolean", "label": "Hide from search engines", "default": false },
         { "name": "sitemap", "type": "boolean", "label": "Include in sitemap", "default": true },
         { "name": "body", "type": "markdown", "label": "Content", "toolbar": ["bold", "italic", "bulletList", "heading4", "link"] }
@@ -25,6 +26,10 @@
     "assets": {
       "writable": ["assets/images", "assets/downloads"]
     },
+    "standardFields": {
+      "visibility": { "name": "sichtbar", "type": "boolean", "label": "Öffentlich sichtbar", "default": true }
+    },
+    "collections": {},
     "branding": {
       "name": "{{PROJECT_NAME}}"
     }
@@ -51,10 +56,27 @@
         "hero_sub": { "type": "string" },
         "eyebrow": { "type": "string" },
         "description": { "type": "string" },
+        "sichtbar": { "type": "boolean", "default": true },
         "noindex": { "type": "boolean" },
         "sitemap": { "type": "boolean" },
         "og_image": { "type": "string" },
-        "form": { "type": "object" }
+        "form": { "type": "object" },
+        "collections": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    },
+    "block": {
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "sichtbar": { "type": "boolean", "default": true }
+      },
+      "additionalProperties": true
+    },
+    "collectionEntry": {
+      "type": "object",
+      "properties": {
+        "sichtbar": { "type": "boolean", "default": true }
       },
       "additionalProperties": true
     }
