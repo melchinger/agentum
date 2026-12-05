@@ -14,6 +14,95 @@ const esc = (value = "") =>
 const contactFormPath = path.join(__dirname, "contact-form.js");
 const contactForm = fs.existsSync(contactFormPath) ? require(contactFormPath) : null;
 
+const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const focusStages = ["desktop", "tablet", "mobil"];
+const focusAxes = ["x", "y"];
+
+function isSvgImageSource(source) {
+  const value = typeof source === "string" ? source.trim() : "";
+  return /^data:image\/svg\+xml(?:[;,]|$)/i.test(value) || /\.svg(?:[?#]|$)/i.test(value);
+}
+
+function resolveFocus(kopfbild) {
+  if (!isObject(kopfbild) || !hasOwn(kopfbild, "fokus")) {
+    return { present: false, applicable: false, values: null, issues: [] };
+  }
+
+  const issues = [];
+  const image = kopfbild.bild;
+  const hasImage = typeof image === "string" && image.trim() !== "";
+  const svgImage = hasImage && isSvgImageSource(image);
+  if (!hasImage) issues.push("frontmatter.kopfbild.fokus requires frontmatter.kopfbild.bild");
+  if (svgImage) issues.push("frontmatter.kopfbild.fokus is only supported for raster images, not SVG sources");
+
+  const focus = kopfbild.fokus;
+  const valid = { desktop: {}, tablet: {}, mobil: {} };
+  if (!isObject(focus)) {
+    issues.push("frontmatter.kopfbild.fokus must be object");
+  } else {
+    for (const key of Object.keys(focus)) {
+      if (!focusStages.includes(key)) issues.push(`frontmatter.kopfbild.fokus.${key} is an unknown stage`);
+    }
+    for (const stage of focusStages) {
+      if (!hasOwn(focus, stage)) continue;
+      const stageValue = focus[stage];
+      if (!isObject(stageValue)) {
+        issues.push(`frontmatter.kopfbild.fokus.${stage} must be object`);
+        continue;
+      }
+      for (const key of Object.keys(stageValue)) {
+        if (!focusAxes.includes(key)) issues.push(`frontmatter.kopfbild.fokus.${stage}.${key} is an unknown axis`);
+      }
+      for (const axis of focusAxes) {
+        if (!hasOwn(stageValue, axis)) continue;
+        const value = stageValue[axis];
+        if (!Number.isInteger(value)) {
+          issues.push(`frontmatter.kopfbild.fokus.${stage}.${axis} must be integer`);
+        } else if (value < 0 || value > 100) {
+          issues.push(`frontmatter.kopfbild.fokus.${stage}.${axis} must be between 0 and 100`);
+        } else {
+          valid[stage][axis] = value;
+        }
+      }
+    }
+  }
+
+  const desktop = {
+    x: valid.desktop.x ?? 50,
+    y: valid.desktop.y ?? 50,
+  };
+  const tablet = {
+    x: valid.tablet.x ?? desktop.x,
+    y: valid.tablet.y ?? desktop.y,
+  };
+  const mobil = {
+    x: valid.mobil.x ?? tablet.x,
+    y: valid.mobil.y ?? tablet.y,
+  };
+
+  return {
+    present: true,
+    applicable: hasImage && !svgImage,
+    values: { desktop, tablet, mobil },
+    issues,
+  };
+}
+
+function focusStyle(kopfbild) {
+  const result = resolveFocus(kopfbild);
+  if (!result.present || !result.applicable) return "";
+  const { desktop, tablet, mobil } = result.values;
+  return `--kx:${desktop.x}%;--ky:${desktop.y}%;--kx-t:${tablet.x}%;--ky-t:${tablet.y}%;--kx-m:${mobil.x}%;--ky-m:${mobil.y}%`;
+}
+
+function headerImageHtml(p) {
+  const kopfbild = p && p.kopfbild;
+  if (!isObject(kopfbild) || typeof kopfbild.bild !== "string" || !kopfbild.bild.trim()) return "";
+  const style = focusStyle(kopfbild);
+  return `<figure class="header-image"><img src="${esc(kopfbild.bild)}" alt="${esc(kopfbild.alt || "")}" loading="eager" decoding="async"${style ? ` style="${style}"` : ""}></figure>`;
+}
+
 function heroHtml(p) {
   if (!p.hero_title && !p.title) return "";
   return `<section class="hero">
@@ -58,9 +147,9 @@ ${items}
 </section>`;
 }
 
-module.exports = function page(site, p, context = {}) {
+function page(site, p, context = {}) {
   const { staging = false, blocks = [], collections = [] } = context;
-  const parts = [heroHtml(p)];
+  const parts = [headerImageHtml(p), heroHtml(p)];
   const hasForm = Object.prototype.hasOwnProperty.call(p, "form");
 
   if (hasForm && !contactForm) {
@@ -84,4 +173,10 @@ ${contactForm(p.form)}
   return `<article class="page"${staging ? ' data-build-mode="staging"' : ""}>
 ${parts.filter(Boolean).join("\n\n")}
 </article>`;
-};
+}
+
+module.exports = page;
+module.exports.resolveFocus = resolveFocus;
+module.exports.focusStyle = focusStyle;
+module.exports.headerImageHtml = headerImageHtml;
+module.exports.isSvgImageSource = isSvgImageSource;

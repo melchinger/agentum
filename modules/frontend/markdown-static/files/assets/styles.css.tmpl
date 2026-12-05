@@ -73,6 +73,26 @@ a { color: var(--accent); }
 .hero h1 { margin: 8px 0 12px; font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.15; }
 .hero .lede { color: var(--muted); font-size: 1.1rem; margin: 0; }
 
+.header-image { margin: 0; }
+.header-image img {
+  display: block;
+  width: 100%;
+  height: clamp(180px, 40vw, 420px);
+  object-fit: cover;
+  object-position: var(--kx, 50%) var(--ky, 50%);
+}
+
+@media (max-width: 1024px) {
+  .header-image img { object-position: var(--kx-t, 50%) var(--ky-t, 50%); }
+}
+
+@media (max-width: 600px) {
+  .header-image img {
+    height: clamp(140px, 50vw, 280px);
+    object-position: var(--kx-m, 50%) var(--ky-m, 50%);
+  }
+}
+
 .section { padding: var(--space-lg) 0 var(--space-xl); }
 .prose > :first-child { margin-top: 0; }
 

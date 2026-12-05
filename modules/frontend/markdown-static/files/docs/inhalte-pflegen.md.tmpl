@@ -36,6 +36,38 @@ Page text starts here.
 
 Use the fields declared under `x-agentum.pages.fields` in `content-schema.json`. Only `body` is a Markdown field. Do not add raw HTML or task lists: the build warns in compatibility mode and `npm run validate:content` rejects them in strict mode.
 
+## Raster header images and image focus
+
+A page can place a full-width raster header image before its unchanged text hero:
+
+```yaml
+kopfbild:
+  bild: /images/header.jpg
+  alt: Description of the image
+  fokus:
+    desktop: { x: 50,  y: 50 }
+    tablet:  { x: 30,  y: 50 }
+    mobil:   { x: 100, y: 50 }
+```
+
+`alt` is optional so a deliberately decorative image can use `alt: ""`; otherwise use concise, meaningful alternative text. Header images load eagerly because they appear above the fold, while ordinary Markdown images remain lazy-loaded. Keep image paths local: the generated CSP does not allow third-party image hosts.
+
+| Stage | Exact viewport range | Focus variables |
+| --- | --- | --- |
+| `desktop` | wider than 1024 px | `x`, `y` |
+| `tablet` | wider than 600 px through 1024 px | `x`, `y` |
+| `mobil` | 600 px or narrower | `x`, `y` |
+
+Each axis is an integer from `0` to `100`: `0` means left/top and `100` means right/bottom. Axes inherit independently: mobile inherits tablet, tablet inherits desktop, and desktop inherits `50`. A missing stage or axis therefore inherits, while an explicit `0` remains valid. Invalid present values are never copied into CSS: the normal build warns and safely uses inheritance/50; `npm run validate:content` fails. Source content is not changed or repaired.
+
+Focus applies only to raster sources in `kopfbild.bild`. Obvious `.svg` and `data:image/svg+xml` sources may still render as header images, but supplied focus is diagnosed and no focus style is emitted. Video, poster, SVG scenes, Markdown images, and other hero media are outside this feature. Without `fokus`, no style attribute is emitted; without `kopfbild`, existing page markup is unchanged.
+
+Rollout is deliberately phased:
+
+- **Phase A (current):** schema, validation, rendered header image, responsive CSS, and safe CSP hashes are generated; `x-agentum.pages.fields` stays unchanged.
+- **Phase B:** SCM deploys safe nested paths plus typed `min`/`max` support.
+- **Phase C:** a later, explicit migration may add six labelled focus fields (and optionally `kopfbild.alt`) to `pages.fields`. Existing repositories opt in; nothing is rewritten automatically. Until then, edit the YAML source or use a generic metadata editor rather than assuming a dedicated focus UI exists.
+
 ## Visibility in production and staging
 
 Blocks and declared collection entries are public by default. To keep one in the

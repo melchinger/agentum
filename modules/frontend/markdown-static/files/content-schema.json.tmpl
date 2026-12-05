@@ -60,6 +60,44 @@
         "noindex": { "type": "boolean" },
         "sitemap": { "type": "boolean" },
         "og_image": { "type": "string" },
+        "kopfbild": {
+          "type": "object",
+          "properties": {
+            "bild": { "type": "string" },
+            "alt": { "type": "string" },
+            "fokus": {
+              "type": "object",
+              "properties": {
+                "desktop": {
+                  "type": "object",
+                  "properties": {
+                    "x": { "type": "integer", "minimum": 0, "maximum": 100 },
+                    "y": { "type": "integer", "minimum": 0, "maximum": 100 }
+                  },
+                  "additionalProperties": true
+                },
+                "tablet": {
+                  "type": "object",
+                  "properties": {
+                    "x": { "type": "integer", "minimum": 0, "maximum": 100 },
+                    "y": { "type": "integer", "minimum": 0, "maximum": 100 }
+                  },
+                  "additionalProperties": true
+                },
+                "mobil": {
+                  "type": "object",
+                  "properties": {
+                    "x": { "type": "integer", "minimum": 0, "maximum": 100 },
+                    "y": { "type": "integer", "minimum": 0, "maximum": 100 }
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "additionalProperties": true
+        },
         "form": { "type": "object" },
         "collections": { "type": "array", "items": { "type": "string" } }
       },

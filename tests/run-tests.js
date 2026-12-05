@@ -1,3 +1,4 @@
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -478,6 +479,8 @@ runTest("composes a static content site with a chosen mail strategy", () => {
     assert.deepEqual(contract["x-agentum"].languages, ["en"]);
     assert.deepEqual(contract["x-agentum"].pages.locked, ["site.md"]);
     assert.deepEqual(contract["x-agentum"].assets.writable, ["assets/images", "assets/downloads"]);
+    const focusAxis = contract.$defs.page.properties.kopfbild.properties.fokus.properties.desktop.properties.x;
+    assert.deepEqual(focusAxis, { type: "integer", minimum: 0, maximum: 100 });
     assert.deepEqual(
       contract["x-agentum"].pages.fields.map((field) => [field.name, field.type]),
       [
@@ -526,6 +529,163 @@ runTest("markdown-static builds page folders and skips editorial non-pages", () 
     assert.equal(fs.existsSync(path.join(targetDir, "dist", "about", "index.html")), true);
     assert.match(fs.readFileSync(path.join(targetDir, "dist", "about", "index.html"), "utf8"), /About body/);
     assert.doesNotMatch(fs.readFileSync(path.join(targetDir, "dist", "index.html"), "utf8"), /Must not become a page/);
+  });
+});
+
+runTest("markdown-static resolves, renders, validates, and hashes raster header focus", () => {
+  withTempDir((tempDir) => {
+    const targetDir = path.join(tempDir, "site");
+    const result = collectCompositionOperations(repoRoot, {
+      targetDir,
+      projectName: "Focus Site",
+      profile: "static-content-site",
+      modules: [],
+      policies: []
+    });
+    applyOperations(targetDir, result.operations);
+
+    const template = require(path.join(targetDir, "templates", "page.js"));
+    assert.deepEqual(
+      template.resolveFocus({ bild: "/images/header.jpg", fokus: { desktop: { x: 0, y: 100 }, tablet: { x: 25 }, mobil: { y: 75 } } }).values,
+      {
+        desktop: { x: 0, y: 100 },
+        tablet: { x: 25, y: 100 },
+        mobil: { x: 25, y: 75 }
+      }
+    );
+    assert.deepEqual(
+      template.resolveFocus({ bild: "/images/header.jpg", fokus: { mobil: { x: 10 } } }).values,
+      {
+        desktop: { x: 50, y: 50 },
+        tablet: { x: 50, y: 50 },
+        mobil: { x: 10, y: 50 }
+      }
+    );
+    assert.equal(template.focusStyle({ bild: "/images/header.jpg" }), "");
+    assert.equal(template.focusStyle({ bild: "/images/header.svg", fokus: {} }), "");
+    assert.match(template.resolveFocus({ bild: "/images/header.svg", fokus: {} }).issues.join(" "), /raster images/);
+    assert.match(template.resolveFocus({ fokus: {} }).issues.join(" "), /requires frontmatter\.kopfbild\.bild/);
+    assert.deepEqual(
+      template.resolveFocus({ bild: "/images/header.jpg", fokus: null }).values.desktop,
+      { x: 50, y: 50 }
+    );
+    const emptyFocus = template.resolveFocus({ bild: "/images/header.jpg", fokus: {} });
+    assert.deepEqual(emptyFocus.values, {
+      desktop: { x: 50, y: 50 }, tablet: { x: 50, y: 50 }, mobil: { x: 50, y: 50 }
+    });
+    assert.deepEqual(emptyFocus.issues, []);
+    for (const invalidFocus of [null, [], "50", true]) {
+      assert.match(template.resolveFocus({ bild: "/images/header.jpg", fokus: invalidFocus }).issues.join(" "), /must be object/);
+    }
+    for (const invalidAxis of [null, [], "30", true, 30.5, -1, 101]) {
+      const source = { bild: "/images/header.jpg", fokus: { desktop: { x: invalidAxis } } };
+      const snapshot = JSON.stringify(source);
+      assert.ok(template.resolveFocus(source).issues.length > 0);
+      assert.equal(JSON.stringify(source), snapshot, "focus resolution must not mutate source content");
+    }
+    assert.equal(template.focusStyle({ bild: "data:image/svg+xml,%3Csvg/%3E", fokus: {} }), "");
+
+    const unsafe = template.resolveFocus({
+      bild: "/images/header.jpg",
+      fokus: {
+        desktop: { x: "50%;background:url(javascript:alert(1))", y: 50.5, z: 1 },
+        tablet: null,
+        mobil: { x: -1, y: 101 },
+        druck: { x: 10 }
+      }
+    });
+    assert.match(unsafe.issues.join("\n"), /unknown stage/);
+    assert.match(unsafe.issues.join("\n"), /unknown axis/);
+    assert.match(unsafe.issues.join("\n"), /must be integer/);
+    assert.match(unsafe.issues.join("\n"), /between 0 and 100/);
+    assert.equal(template.focusStyle({ bild: "/images/header.jpg", fokus: { desktop: { x: "50%;color:red" } } }).includes("color"), false);
+    assert.equal(
+      template.focusStyle({ bild: "/images/header.jpg", fokus: { desktop: { x: "50%;color:red" } } }),
+      "--kx:50%;--ky:50%;--kx-t:50%;--ky-t:50%;--kx-m:50%;--ky-m:50%"
+    );
+
+    const oldHero = `<article class="page">\n<section class="hero">\n  <div class="container">\n    \n    <h1>Home</h1>\n    \n  </div>\n</section>\n</article>`;
+    assert.equal(template({}, { title: "Home" }), oldHero);
+    const escaped = template({}, {
+      title: "Home",
+      kopfbild: { bild: '/images/a&b.jpg', alt: '<Header "image">', fokus: { desktop: { x: 0 }, tablet: { y: 100 } } }
+    });
+    assert.match(escaped, /^<article class="page">\n<figure class="header-image"><img src="\/images\/a&amp;b\.jpg" alt="&lt;Header &quot;image&quot;&gt;" loading="eager" decoding="async" style="--kx:0%;--ky:50%;--kx-t:0%;--ky-t:100%;--kx-m:0%;--ky-m:100%"><\/figure>\n\n<section class="hero">/);
+    assert.doesNotMatch(template.headerImageHtml({ kopfbild: { bild: "/images/header.jpg", alt: "" } }), / style=/);
+
+    const css = fs.readFileSync(path.join(targetDir, "assets", "styles.css"), "utf8");
+    assert.match(css, /height: clamp\(180px, 40vw, 420px\)/);
+    assert.match(css, /@media \(max-width: 1024px\)/);
+    assert.match(css, /@media \(max-width: 600px\)/);
+    assert.doesNotMatch(css, /min-width: 601px/);
+
+    const jsonDocument = (frontmatter, body = "") => `---\n${JSON.stringify(frontmatter)}\n---\n\n${body}\n`;
+    fs.writeFileSync(path.join(targetDir, "content", "site.md"), jsonDocument({
+      meta: { site_name: "Focus Site", site_title: "Focus Site", lang: "en", base_url: "https://example.test/" },
+      nav: [], contact: {}, footer: {}
+    }));
+    fs.writeFileSync(path.join(targetDir, "content", "startseite", "index.md"), jsonDocument({
+      slug: "", title: "Home", hero_title: "Text hero",
+      kopfbild: { bild: "/images/header.jpg", alt: "Header", fokus: { desktop: { x: 0, y: 100 }, tablet: { x: 25 }, mobil: { y: 75 } } }
+    }));
+    fs.writeFileSync(path.join(targetDir, "content", "datenschutz", "index.md"), jsonDocument({
+      slug: "privacy", title: "Privacy", kopfbild: { bild: "/images/plain.jpg", alt: "Plain" }
+    }));
+    fs.mkdirSync(path.join(targetDir, "content", "duplicate"), { recursive: true });
+    fs.writeFileSync(path.join(targetDir, "content", "duplicate", "index.md"), jsonDocument({
+      slug: "duplicate", title: "Duplicate", kopfbild: { bild: "/images/duplicate.jpg", fokus: { desktop: { x: 0, y: 100 }, tablet: { x: 25 }, mobil: { y: 75 } } }
+    }));
+    fs.mkdirSync(path.join(targetDir, "content", "other"), { recursive: true });
+    fs.writeFileSync(path.join(targetDir, "content", "other", "index.md"), jsonDocument({
+      slug: "other", title: "Other", kopfbild: { bild: "/images/other.jpg", fokus: {} }
+    }));
+
+    const markedDir = path.join(targetDir, "node_modules", "marked");
+    const yamlDir = path.join(targetDir, "node_modules", "yaml");
+    fs.mkdirSync(markedDir, { recursive: true });
+    fs.mkdirSync(yamlDir, { recursive: true });
+    fs.writeFileSync(path.join(markedDir, "index.js"), `class Renderer {}\nconst marked = { Renderer, setOptions() {}, parse(value) { return value ? '<p>' + value + '</p>' : ''; }, lexer() { return []; } };\nmodule.exports = { marked };\n`);
+    fs.writeFileSync(path.join(yamlDir, "index.js"), `module.exports = { parse: JSON.parse };\n`);
+
+    childProcess.execFileSync(process.execPath, ["build.js"], { cwd: targetDir, encoding: "utf8" });
+    const home = fs.readFileSync(path.join(targetDir, "dist", "index.html"), "utf8");
+    const privacy = fs.readFileSync(path.join(targetDir, "dist", "privacy", "index.html"), "utf8");
+    const style = "--kx:0%;--ky:100%;--kx-t:25%;--ky-t:100%;--kx-m:25%;--ky-m:75%";
+    assert.match(home, new RegExp(`style="${style}"`));
+    assert.ok(home.indexOf("header-image") < home.indexOf("<section class=\"hero\">"));
+    assert.doesNotMatch(privacy, /<img[^>]+style=/);
+    const expectedHash = `'sha256-${crypto.createHash("sha256").update(style, "utf8").digest("base64")}'`;
+    const headers = fs.readFileSync(path.join(targetDir, "dist", "_headers"), "utf8");
+    const htaccess = fs.readFileSync(path.join(targetDir, "dist", ".htaccess"), "utf8");
+    assert.match(headers, /style-src 'self'; style-src-attr 'unsafe-hashes'/);
+    assert.ok(headers.includes(expectedHash));
+    assert.ok(htaccess.includes(expectedHash));
+    assert.equal(headers.split(expectedHash).length - 1, 1, "duplicate focus styles must produce one CSP hash");
+    const emittedHashes = headers.match(/'sha256-[A-Za-z0-9+/=]+'/g);
+    assert.deepEqual(emittedHashes, [...emittedHashes].sort(), "focus CSP hashes must be sorted");
+
+    fs.writeFileSync(path.join(targetDir, "content", "startseite", "index.md"), jsonDocument({
+      slug: "", title: "Home", kopfbild: { bild: "/images/header.jpg", fokus: { desktop: { x: [20] }, tablet: null, mystery: {} } }
+    }));
+    const compatible = childProcess.spawnSync(process.execPath, ["build.js"], { cwd: targetDir, encoding: "utf8" });
+    assert.equal(compatible.status, 0, compatible.stderr);
+    assert.match(compatible.stderr, /WARN .*must be integer/);
+    assert.match(compatible.stderr, /unknown stage/);
+    const invalidHtml = fs.readFileSync(path.join(targetDir, "dist", "index.html"), "utf8");
+    assert.match(invalidHtml, /style="--kx:50%;--ky:50%;--kx-t:50%;--ky-t:50%;--kx-m:50%;--ky-m:50%"/);
+    const strict = childProcess.spawnSync(process.execPath, ["build.js", "--strict-content"], { cwd: targetDir, encoding: "utf8" });
+    assert.notEqual(strict.status, 0);
+    assert.match(`${strict.stdout}\n${strict.stderr}`, /must be integer/);
+
+    fs.writeFileSync(path.join(targetDir, "content", "startseite", "index.md"), jsonDocument({ slug: "", title: "Home" }));
+    fs.rmSync(path.join(targetDir, "content", "duplicate"), { recursive: true, force: true });
+    fs.rmSync(path.join(targetDir, "content", "other"), { recursive: true, force: true });
+    childProcess.execFileSync(process.execPath, ["build.js"], { cwd: targetDir, encoding: "utf8" });
+    assert.doesNotMatch(fs.readFileSync(path.join(targetDir, "dist", "_headers"), "utf8"), /style-src-attr/);
+
+    const schemaBefore = fs.readFileSync(path.join(targetDir, "content-schema.json"), "utf8");
+    applyOperations(targetDir, result.operations);
+    assert.equal(fs.readFileSync(path.join(targetDir, "content-schema.json"), "utf8"), schemaBefore);
   });
 });
 

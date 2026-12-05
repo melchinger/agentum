@@ -20,6 +20,14 @@ configured form gateway. Keep all fonts, scripts, styles and ordinary images loc
 site needs a third-party integration, document it in the privacy notice and update the
 CSP deliberately rather than weakening it globally.
 
+When rendered raster header images contain validated focus values, the build adds a
+conditional `style-src-attr 'unsafe-hashes'` directive with sorted, deduplicated SHA-256
+hashes of the exact emitted six-variable style strings. It does not broadly allow inline
+styles, and sites without image focus retain the original CSP. Browsers without CSP3
+`style-src-attr`/`unsafe-hashes` support safely reject the attribute and use the CSS
+50%/50% fallback. After changing header rendering, verify that generated hashes still
+match the byte-exact `style` attribute values in each built page.
+
 Set a real `meta.base_url`, site-specific `meta.site_title`, and description before
 publishing. Pages can set `noindex: true` or `sitemap: false` in front matter when they
 must not be discoverable. `npm run build:staging` (or `node build.js --preview`) includes
