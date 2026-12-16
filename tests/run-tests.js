@@ -670,9 +670,14 @@ runTest("markdown-static resolves, renders, validates, and hashes raster header 
     const expectedHash = `'sha256-${crypto.createHash("sha256").update(style, "utf8").digest("base64")}'`;
     const headers = fs.readFileSync(path.join(targetDir, "dist", "_headers"), "utf8");
     const htaccess = fs.readFileSync(path.join(targetDir, "dist", ".htaccess"), "utf8");
+    const ssmHeaders = JSON.parse(fs.readFileSync(path.join(targetDir, "dist", "ssm-headers.json"), "utf8"));
+    assert.equal(ssmHeaders.version, 1);
+    assert.deepEqual(ssmHeaders.cache, { extensions: ["css", "js", "woff2", "webp", "avif", "jpg", "jpeg", "png", "svg"], maxAgeSeconds: 604800 });
+    assert.equal(ssmHeaders.headers["Content-Security-Policy"], headers.match(/Content-Security-Policy: (.+)/)[1]);
     assert.match(headers, /style-src 'self'; style-src-attr 'unsafe-hashes'/);
     assert.ok(headers.includes(expectedHash));
     assert.ok(htaccess.includes(expectedHash));
+    assert.ok(ssmHeaders.headers["Content-Security-Policy"].includes(expectedHash));
     assert.equal(headers.split(expectedHash).length - 1, 1, "duplicate focus styles must produce one CSP hash");
     const emittedHashes = headers.match(/'sha256-[A-Za-z0-9+/=]+'/g);
     assert.deepEqual(emittedHashes, [...emittedHashes].sort(), "focus CSP hashes must be sorted");
@@ -2209,7 +2214,9 @@ runTest("static secure forms and Friendly Captcha compose without clobbering and
     fs.writeFileSync(path.join(yamlDir, "index.js"), `module.exports = { parse: JSON.parse };\n`);
     childProcess.execFileSync(process.execPath, ["build.js"], { cwd: targetDir });
     const headers = fs.readFileSync(path.join(targetDir, "dist", "_headers"), "utf8");
+    const ssmManifest = JSON.parse(fs.readFileSync(path.join(targetDir, "dist", "ssm-headers.json"), "utf8"));
     assert.match(headers, /frame-src 'self' https:\/\/eu\.frcapi\.com/);
+    assert.match(ssmManifest.headers["Content-Security-Policy"], /frame-src 'self' https:\/\/eu\.frcapi\.com/);
     assert.match(headers, /connect-src 'self'[^;]*https:\/\/eu\.frcapi\.com/);
     assert.doesNotMatch(headers, /unsafe-inline|unsafe-eval/);
     assert.match(fs.readFileSync(path.join(targetDir, "dist", "kontakt", "index.html"), "utf8"), /frc-captcha/);

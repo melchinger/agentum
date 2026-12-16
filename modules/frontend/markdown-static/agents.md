@@ -53,8 +53,8 @@ This site is a flat-file static site. There is no framework and no server runtim
   rebuilds after content, asset, or template changes. Serve `dist/` as static files. `dist/` is
   generated — never edit it and never commit it. The build also generates `robots.txt`,
   `sitemap.xml`, `.well-known/security.txt` (when a valid contact e-mail exists), and the
-  deployment header files `_headers` and `.htaccess`, plus deterministic
-  `search-index.json`; keep these in deployed `dist/`. The
+  deployment header files `_headers`, `.htaccess`, and the strict SSM contract
+  `ssm-headers.json`, plus deterministic `search-index.json`; keep these in deployed `dist/`. The
   starter `content/datenschutz/index.md` is generated as a legal placeholder; replace it before launch.
 - SCM onboarding uses `contentDir=content`, `buildCommand=npm run build`, and
   `buildDir=dist`. The contract exposes editable page fields and writable `assets/images` and
@@ -72,8 +72,10 @@ This site is a flat-file static site. There is no framework and no server runtim
 - Markdown images receive lazy-loading and async decoding automatically. Provide meaningful alt
   text and prefer local, responsive WebP/AVIF assets; do not add third-party image/font URLs.
 - Static hosts must serve the generated security headers. `_headers` covers Netlify/Cloudflare
-  Pages; `.htaccess` covers Apache. Caddy/nginx/CDN deployments must copy the same values into
-  their server configuration. Focus styles are authorized only by conditional, sorted,
+  Pages; `.htaccess` covers Apache. SSM consumes `ssm-headers.json` only after explicit per-domain
+  `siteHeaders` opt-in and a complete successful deploy; activation remains pending until then.
+  Other Caddy/nginx/CDN deployments must copy the same values into their server configuration.
+  Focus styles are authorized only by conditional, sorted,
   deduplicated CSP3 `style-src-attr 'unsafe-hashes'` SHA-256 values computed from the exact
   emitted validated strings; never replace this with a broad inline-style allowance. Older
   browsers safely fall back to the stylesheet's 50%/50% object position.
