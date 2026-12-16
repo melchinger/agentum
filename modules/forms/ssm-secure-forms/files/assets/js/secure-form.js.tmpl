@@ -1,0 +1,257 @@
+(function (root) {
+  "use strict";
+  var CHUNK = 32768;
+
+  function bytesToBase64(bytes) {
+    var parts = [];
+    for (var i = 0; i < bytes.length; i += CHUNK) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + CHUNK, bytes.length))));
+    }
+    return root.btoa(parts.join(""));
+  }
+
+  function classifyResponse(status, body) {
+    if (status === 201 && body && body.ok === true) return "success";
+    if (status === 502) return "stored";
+    if ([400, 403, 413, 415, 429].includes(status)) return "rejected";
+    return "unknown";
+  }
+
+  root.AgentumSecureForm = { bytesToBase64: bytesToBase64, classifyResponse: classifyResponse };
+  var form = root.document && document.getElementById("secureForm");
+  if (!form) return;
+
+  var fieldset = document.getElementById("secureFormFields");
+  var status = document.getElementById("secureFormStatus");
+  var thanks = document.getElementById("secureFormThanks");
+  var resetButton = document.getElementById("secureFormReset");
+  var submit = form.querySelector('button[type="submit"]');
+  var originalSubmit = submit.textContent;
+  var inFlight = false;
+  var locked = false;
+  var captchaRequired = form.dataset.captcha === "friendlycaptcha";
+  var captcha = null;
+
+  function showStatus(message, kind) {
+    status.hidden = false;
+    status.textContent = message;
+    status.classList.toggle("is-error", kind === "error");
+    status.classList.toggle("is-notice", kind === "notice");
+    status.focus();
+  }
+
+  function clearStatus() {
+    status.hidden = true;
+    status.textContent = "";
+    status.classList.remove("is-error", "is-notice");
+  }
+
+  function updateControls() {
+    fieldset.disabled = locked || inFlight;
+    submit.disabled = locked || inFlight || (captchaRequired && (!captcha || !captcha.isSolved()));
+    submit.textContent = inFlight ? form.dataset.sending : originalSubmit;
+    form.setAttribute("aria-busy", inFlight ? "true" : "false");
+  }
+
+  function lock(message, kind) {
+    inFlight = false;
+    locked = true;
+    resetButton.hidden = false;
+    showStatus(message, kind);
+    updateControls();
+  }
+
+  function fieldError(control, message) {
+    var error = document.getElementById(control.id + "-error");
+    control.setAttribute("aria-invalid", "true");
+    if (error) { error.hidden = false; error.textContent = message; }
+  }
+
+  function clearControlError(control) {
+    var error = document.getElementById(control.id + "-error");
+    control.removeAttribute("aria-invalid");
+    if (error) { error.hidden = true; error.textContent = ""; }
+  }
+
+  function focusFirstError() {
+    var control = form.querySelector('[aria-invalid="true"]');
+    if (control && typeof control.focus === "function") control.focus();
+    else if (!status.hidden) status.focus();
+  }
+
+  function clearErrors() {
+    form.querySelectorAll('[aria-invalid="true"]').forEach(function (control) { control.removeAttribute("aria-invalid"); });
+    form.querySelectorAll('[role="alert"]').forEach(function (error) { error.hidden = true; error.textContent = ""; });
+  }
+
+  function validateUploads() {
+    var valid = true;
+    var total = 0;
+    form.querySelectorAll("[data-upload-slot]").forEach(function (row) {
+      var input = row.querySelector('input[type="file"]');
+      var file = input.files && input.files[0];
+      if (!file) {
+        if (row.dataset.required === "true") { fieldError(input, form.dataset.fileRequired); valid = false; }
+        return;
+      }
+      total += file.size;
+      var extension = file.name.includes(".") ? file.name.split(".").pop().toLowerCase() : "";
+      if (file.size === 0) { fieldError(input, form.dataset.fileEmpty); valid = false; }
+      else if (file.size > Number(row.dataset.maxBytes)) { fieldError(input, form.dataset.fileLarge); valid = false; }
+      else if (!row.dataset.extensions.split(",").includes(extension)) { fieldError(input, form.dataset.fileType); valid = false; }
+    });
+    if (total > Number(form.dataset.maxTotalBytes)) { showStatus(form.dataset.totalLarge, "error"); valid = false; }
+    return valid;
+  }
+
+  async function attachmentPayload() {
+    var attachments = [];
+    for (var row of form.querySelectorAll("[data-upload-slot]")) {
+      var file = row.querySelector('input[type="file"]').files[0];
+      if (!file) continue;
+      attachments.push({
+        slot: row.dataset.uploadSlot,
+        name: file.name,
+        size: file.size,
+        data: bytesToBase64(new Uint8Array(await file.arrayBuffer()))
+      });
+    }
+    return attachments;
+  }
+
+  form.querySelectorAll("[data-upload-slot]").forEach(function (row) {
+    var input = row.querySelector('input[type="file"]');
+    var selection = row.querySelector(".file-selection");
+    var remove = row.querySelector(".remove-file");
+    input.addEventListener("change", function () {
+      clearErrors();
+      var file = input.files && input.files[0];
+      selection.textContent = file ? file.name + " — " + file.size.toLocaleString() + " bytes" : "";
+      remove.hidden = !file;
+      validateUploads();
+    });
+    remove.addEventListener("click", function () {
+      input.value = "";
+      selection.textContent = "";
+      remove.hidden = true;
+      clearControlError(input);
+      input.focus();
+    });
+  });
+
+  if (captchaRequired && root.AgentumCaptcha) {
+    captcha = root.AgentumCaptcha.attach(form, function (helper) {
+      var state = helper.getState();
+      if (state === "expired") showStatus(form.dataset.captchaExpired || form.dataset.rejected, "error");
+      else if (["error", "missing", "script-missing"].includes(state)) showStatus(form.dataset.captchaError || form.dataset.rejected, "error");
+      updateControls();
+    });
+  } else if (captchaRequired) {
+    showStatus(form.dataset.captchaError || form.dataset.rejected, "error");
+  }
+  fieldset.disabled = false;
+  updateControls();
+
+  form.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (inFlight || locked) return;
+    inFlight = true;
+    clearErrors();
+    clearStatus();
+
+    var data = new FormData(form); // Capture before disabling the fieldset.
+    if (!validateUploads()) { inFlight = false; updateControls(); focusFirstError(); return; }
+    if (!form.checkValidity()) { inFlight = false; updateControls(); form.reportValidity(); return; }
+    if (data.get("privacy") !== "1") { inFlight = false; fieldError(document.getElementById("sf-privacy"), form.dataset.fieldInvalid); updateControls(); focusFirstError(); return; }
+    if (captchaRequired && (!captcha || !captcha.isSolved())) {
+      inFlight = false; showStatus(form.dataset.captchaMissing || form.dataset.rejected, "error"); updateControls(); if (captcha) captcha.focus(); return;
+    }
+    updateControls();
+
+    var dispatched = false;
+    try {
+      var fields = Object.create(null);
+      form.querySelectorAll("[data-secure-field]").forEach(function (control) {
+        fields[control.name] = (data.get(control.name) || "").toString();
+      });
+      fields.privacy = "1";
+      var attachments = await attachmentPayload();
+      var payload = { fields: fields };
+      if (attachments.length) payload.attachments = attachments;
+      if (captchaRequired) {
+        if (!captcha || !captcha.isSolved()) {
+          inFlight = false;
+          showStatus((captcha && captcha.getState() === "expired" ? form.dataset.captchaExpired : form.dataset.captchaMissing) || form.dataset.rejected, "error");
+          updateControls();
+          if (captcha) captcha.focus();
+          return;
+        }
+        var captchaResponse = captcha.getResponse();
+        if (!captchaResponse) {
+          inFlight = false;
+          showStatus(form.dataset.captchaMissing || form.dataset.rejected, "error");
+          updateControls();
+          captcha.focus();
+          return;
+        }
+        payload.captcha = { response: captchaResponse };
+      }
+
+      var controller = new AbortController();
+      var timer = root.setTimeout(function () { controller.abort(); }, 45000);
+      var response;
+      try {
+        dispatched = true;
+        response = await fetch(form.dataset.action, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+      } finally { root.clearTimeout(timer); }
+      var body = await response.json().catch(function () { return null; });
+      var outcome = classifyResponse(response.status, body);
+      if (outcome === "success") {
+        inFlight = false; form.reset(); form.hidden = true; thanks.hidden = false; thanks.focus && thanks.focus(); return;
+      }
+      if (outcome === "stored") { lock(form.dataset.storedNotice, "notice"); return; }
+      if (outcome === "unknown") { lock(form.dataset.unknown, "error"); return; }
+
+      inFlight = false;
+      if (captchaRequired && captcha) captcha.reset();
+      if (response.status === 413) showStatus(form.dataset.tooLarge, "error");
+      else if (response.status === 429) showStatus(form.dataset.rateLimited, "error");
+      else if (response.status === 400 && body && body.fieldErrors && typeof body.fieldErrors === "object") {
+        Object.keys(body.fieldErrors).forEach(function (name) {
+          var control = Array.from(form.querySelectorAll("[data-secure-field]")).find(function (candidate) { return candidate.name === name; });
+          if (control && control.id) fieldError(control, form.dataset.fieldInvalid);
+        });
+        showStatus(form.dataset.checkFields, "error");
+        focusFirstError();
+      } else showStatus(form.dataset.rejected, "error");
+      updateControls();
+    } catch (_) {
+      if (dispatched) lock(form.dataset.unknown, "error");
+      else {
+        inFlight = false;
+        showStatus(form.dataset.rejected, "error");
+        updateControls();
+      }
+    }
+  });
+
+  resetButton.addEventListener("click", function () {
+    form.reset();
+    clearErrors();
+    clearStatus();
+    locked = false;
+    inFlight = false;
+    resetButton.hidden = true;
+    if (captcha) captcha.reset();
+    form.querySelectorAll(".file-selection").forEach(function (value) { value.textContent = ""; });
+    form.querySelectorAll(".remove-file").forEach(function (button) { button.hidden = true; });
+    updateControls();
+    var first = form.querySelector("[data-secure-field]");
+    if (first) first.focus();
+  });
+})(typeof window !== "undefined" ? window : globalThis);

@@ -3,13 +3,23 @@
   "description": "Structured, Markdown-driven static website. Editorial pages live in content/<page>/index.md, writable assets have dedicated folders, and a selectable strategy handles contact forms and mail.",
   "recommendedRuntime": "node",
   "defaultModules": ["markdown-static"],
-  "recommendedModules": ["static-mail-gateway", "phpmailer-endpoint", "headless-wp-forms"],
+  "recommendedModules": ["static-mail-gateway", "phpmailer-endpoint", "headless-wp-forms", "friendly-captcha", "ssm-secure-forms"],
   "requiredPolicies": ["security-baseline", "ci", "privacy-baseline", "performance-baseline", "seo-baseline"],
   "questions": [
     {
       "id": "mail_strategy",
-      "prompt": "How should contact forms and mail be handled? Pick one: static-mail-gateway (posts to an external form service, works on static-only hosts), phpmailer-endpoint (self-hosted PHP + SMTP, needs a PHP host), or headless-wp-forms (submits to Fluent Forms via wp-fluent-forms-proxy). Pick none to ship a mailto: link only.",
+      "prompt": "How should ordinary contact forms and mail be handled? Pick one: static-mail-gateway (JSON to an allow-listed external gateway), phpmailer-endpoint (self-hosted PHP + SMTP), or headless-wp-forms (Fluent Forms proxy). Pick none for no ordinary contact form.",
       "suggestModules": ["static-mail-gateway", "phpmailer-endpoint", "headless-wp-forms"]
+    },
+    {
+      "id": "captcha",
+      "prompt": "Should supported JSON forms use locally vendored Friendly Captcha V2? Pick friendly-captcha or none. The public sitekey is configured in form content; the API key remains on the server.",
+      "suggestModules": ["friendly-captcha"]
+    },
+    {
+      "id": "secure_forms",
+      "prompt": "Should the site include a separate secure enquiry form backed by an externally operated SSM secure-form service? Pick ssm-secure-forms or none. It can coexist with the ordinary contact strategy.",
+      "suggestModules": ["ssm-secure-forms"]
     }
   ],
   "rules": [

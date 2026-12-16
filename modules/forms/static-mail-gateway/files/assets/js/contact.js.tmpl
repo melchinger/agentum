@@ -1,9 +1,5 @@
-// Contact form -> central mail-gateway service (JSON). The form's data-action
-// is the gateway endpoint (e.g. https://mail.example.com/mail/send) and data-to
-// is the recipient. We build the message body from the fields client-side and
-// POST JSON { to, subject, body, fromName }; the gateway answers { success }.
-// Mirrors the cardcoaching/landing lead flow.
-
+// Contact form -> SSM-compatible JSON mail gateway. Public recipient values are
+// attacker-controlled; the server must enforce its own recipient allow-list.
 (function () {
   var form = document.getElementById("contactForm");
   if (!form) return;
@@ -14,82 +10,110 @@
   var sending = form.dataset.sending || "Sending…";
   var networkError = form.dataset.networkError || "Sending failed — please try again later.";
   var origLabel = btn ? btn.textContent : "";
+  var inFlight = false;
+  var captchaRequired = form.dataset.captcha === "friendlycaptcha";
+  var captcha = null;
 
-  function setLoading(on) {
+  function updateButton() {
     if (!btn) return;
-    btn.disabled = on;
-    btn.textContent = on ? sending : origLabel;
+    btn.disabled = inFlight || (captchaRequired && (!captcha || !captcha.isSolved()));
+    btn.textContent = inFlight ? sending : origLabel;
   }
 
-  function showError(msg) {
+  function clearStatus() {
+    if (!status) return;
+    status.hidden = true;
+    status.textContent = "";
+    status.classList.remove("is-error");
+  }
+
+  function showError(msg, focusCaptcha) {
     if (status) {
       status.hidden = false;
       status.textContent = msg;
       status.classList.add("is-error");
     }
-    setLoading(false);
+    updateButton();
+    if (focusCaptcha && captcha) captcha.focus();
   }
 
   function succeed() {
+    inFlight = false;
     form.hidden = true;
     if (thanks) {
       thanks.hidden = false;
-      thanks.scrollIntoView({ behavior: "smooth", block: "center" });
+      var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      thanks.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "center" });
     }
   }
 
+  if (captchaRequired) {
+    if (!window.AgentumCaptcha) {
+      showError(form.dataset.captchaError || networkError, true);
+    } else {
+      captcha = window.AgentumCaptcha.attach(form, function (helper) {
+        var state = helper.getState();
+        if (state === "expired") showError(form.dataset.captchaExpired, true);
+        else if (state === "error" || state === "script-missing" || state === "missing") showError(form.dataset.captchaError, true);
+        else updateButton();
+      });
+    }
+  }
+  updateButton();
+
   form.addEventListener("submit", function (event) {
     event.preventDefault();
-    if (status) {
-      status.hidden = true;
-      status.textContent = "";
-      status.classList.remove("is-error");
-    }
+    if (inFlight) return;
+    clearStatus();
 
     var data = new FormData(form);
-
-    // Honeypot: a filled hidden field means a bot. Pretend success, send nothing.
     if ((data.get("website") || "").toString().trim() !== "") {
       succeed();
       return;
     }
+    if (captchaRequired && (!captcha || !captcha.isSolved())) {
+      showError(form.dataset.captchaMissing, true);
+      return;
+    }
 
-    setLoading(true);
-
+    inFlight = true;
+    updateButton();
     var name = (data.get("name") || "").toString().trim();
     var email = (data.get("email") || "").toString().trim();
     var subject = (data.get("subject") || "").toString().trim();
     var message = (data.get("message") || "").toString().trim();
-
     var lines = ["Name: " + name, "Email: " + email];
     if (message) lines.push("", message);
+    var payload = {
+      to: form.dataset.to,
+      subject: subject || "Website contact",
+      body: lines.join("\n"),
+      fromName: form.dataset.fromName || "Website"
+    };
+    if (captchaRequired) payload.captcha = { response: captcha.getResponse() };
 
     fetch(form.dataset.action, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        to: form.dataset.to,
-        subject: subject || "Website contact",
-        body: lines.join("\n"),
-        fromName: form.dataset.fromName || "Website",
-      }),
+      body: JSON.stringify(payload)
     })
       .then(function (res) {
-        return res
-          .json()
-          .catch(function () {
-            return null;
-          })
-          .then(function (payload) {
-            if (res.ok && payload && payload.success) {
-              succeed();
-              return;
-            }
-            showError((payload && (payload.error || payload.message)) || networkError);
-          });
+        return res.json().catch(function () { return null; }).then(function (body) {
+          if (res.ok && body && body.success) {
+            succeed();
+            return;
+          }
+          inFlight = false;
+          if (captchaRequired && captcha) captcha.reset();
+          if (res.status === 403) showError(form.dataset.captchaExpired || networkError, true);
+          else if (res.status === 503) showError(form.dataset.captchaError || networkError, true);
+          else showError((body && (body.error || body.message)) || networkError, false);
+        });
       })
       .catch(function () {
-        showError(networkError);
+        inFlight = false;
+        if (captchaRequired && captcha) captcha.reset();
+        showError(networkError, false);
       });
   });
 })();

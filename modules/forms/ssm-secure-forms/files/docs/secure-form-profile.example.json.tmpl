@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "fields": {
+    "name": { "label": "Name", "required": true, "maxChars": 120, "type": "text" },
+    "email": { "label": "Email", "required": true, "maxChars": 254, "type": "email" },
+    "message": { "label": "Message", "required": true, "maxChars": 4000, "type": "text" },
+    "privacy": { "label": "Privacy consent", "required": true, "maxChars": 1, "type": "exact", "value": "1" }
+  },
+  "uploads": {
+    "attachment": {
+      "label": "Attachment",
+      "required": false,
+      "maxBytes": 6291456,
+      "extensions": ["pdf", "txt", "jpg", "jpeg", "png", "gif"]
+    }
+  },
+  "maxFiles": 1,
+  "maxTotalBytes": 6291456
+}

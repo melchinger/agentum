@@ -9,8 +9,7 @@ as static files.
   and ordinary Markdown only, without raw HTML or task lists. Quote YAML 1.1-like strings
   (`on`, `off`, `yes`, `no`). Form configuration belongs under `form:` in front matter;
   `templates/contact-form.js` owns its markup. New pages and assets remain a Git task.
-- **SCM onboarding:** set `contentDir=content`, `buildCommand=npm run build`, and
-  `buildDir=dist`.
+- **SCM onboarding:** set `contentDir=content`, `buildCommand=npm run build`, and `buildDir=dist`. Configure editorial URLs in SCM administration, not the content schema. A protected SSM staging domain must set `npm run build:staging` externally because current SCM cannot auto-configure a differing staging command; noindex is not access control.
 - **Contact/mail is a pluggable strategy** (exactly one, they are mutually exclusive):
   - `static-mail-gateway` — form posts JSON to a central mail-gateway endpoint implementing
     the documented `{ to, subject, body, fromName }` / `{ success: true }` contract. Works on
@@ -19,9 +18,9 @@ as static files.
     party. Credentials live in `mail/config.inc.php` (git-ignored).
   - `headless-wp-forms` — submits to a Fluent Forms endpoint via `wp-fluent-forms-proxy`.
     Use when a WordPress already exists.
-- **If you pick no forms module**, replace the `Contact` nav entry in `content/site.md`
-  with a `mailto:` link, or add your own `content/kontakt/index.md`, so it does not 404.
-- Privacy matters here: external form gateways, embedded booking widgets and web fonts are
-  all third-party data flows. Gate them and document them in the privacy page.
+- **Secure enquiries are independent.** `ssm-secure-forms` adds a distinct page and can coexist with any ordinary contact strategy. It requires an external SSM secure-form service; add its page to `content/site.md` navigation manually. `friendly-captcha` is optional and supported only by the JSON SSM-compatible gateway and secure-form clients; PHP and WordPress strategies keep their own handlers.
+- **If you pick no ordinary forms module**, add an explicit mailto link or your own contact page if desired. The build removes navigation links whose pages do not exist.
+- Branding supports name, logo, accent, and local WOFF/WOFF2 fonts. Optional SCM editor-access allow-lists should be added deliberately, not restricted by default. SCM duplicates collection entries, not whole pages; duplicates start unpublished and share writable media rather than copying it.
+- Privacy matters here: external form gateways, captcha, embedded booking widgets and web fonts are third-party data flows. Gate them and document the actual operator and retention in the privacy page. SSM log statistics need no analytics JavaScript; `STATS_DOMAIN=off` disables reports only, not persistent request-log ingestion.
 - The profile includes security, privacy, performance, CI, and static SEO baselines. Keep the
   generated deployment headers, discovery files, and form safeguards intact when publishing.

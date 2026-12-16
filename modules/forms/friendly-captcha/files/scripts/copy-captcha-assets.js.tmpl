@@ -1,0 +1,12 @@
+const fs = require("node:fs");
+const path = require("node:path");
+
+const source = path.join(__dirname, "..", "node_modules", "@friendlycaptcha", "sdk", "site.min.js");
+const target = path.join(__dirname, "..", "assets", "js", "vendor", "friendly-captcha.min.js");
+
+if (!fs.existsSync(source)) {
+  throw new Error("Friendly Captcha SDK asset is missing. Run npm install before building.");
+}
+fs.mkdirSync(path.dirname(target), { recursive: true });
+fs.copyFileSync(source, target);
+console.log("Prepared assets/js/vendor/friendly-captcha.min.js");

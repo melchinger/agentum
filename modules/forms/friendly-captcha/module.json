@@ -1,0 +1,22 @@
+{
+  "name": "friendly-captcha",
+  "category": "forms",
+  "description": "Optional self-hosted Friendly Captcha V2 browser SDK assets and a shared fail-closed form helper. Adds no dependency unless selected.",
+  "compatibleRuntimes": ["node"],
+  "requiresModules": ["markdown-static"],
+  "npmDependencies": {
+    "dependencies": {
+      "@friendlycaptcha/sdk": "1.1.5"
+    }
+  },
+  "npmScripts": {
+    "prebuild": "node scripts/copy-captcha-assets.js",
+    "prebuild:staging": "node scripts/copy-captcha-assets.js",
+    "prevalidate:content": "node scripts/copy-captcha-assets.js"
+  },
+  "directories": ["scripts", "assets/js", "assets/js/vendor"],
+  "requiredFiles": [
+    "scripts/copy-captcha-assets.js",
+    "assets/js/friendly-captcha.js"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "ssm-secure-forms",
+  "category": "forms",
+  "description": "Small secure-enquiry form client for an external SSM secure-form service, with optional profile-defined attachments and explicit uncertain-outcome handling.",
+  "compatibleRuntimes": ["node"],
+  "requiresModules": ["markdown-static"],
+  "directories": ["content/sensible-anfrage", "templates", "assets/js", "docs"],
+  "requiredFiles": [
+    "content/sensible-anfrage/index.md",
+    "templates/secure-form.js",
+    "templates/secure-form-renderer.js",
+    "assets/js/secure-form.js",
+    "assets/secure-form.css",
+    "docs/secure-forms.md",
+    "docs/secure-form-profile.example.json"
+  ]
+}

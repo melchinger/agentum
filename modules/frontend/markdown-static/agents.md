@@ -24,13 +24,12 @@ This site is a flat-file static site. There is no framework and no server runtim
   Missing or `true` means visible. Production builds omit hidden blocks and collection
   entries before sections, rendering, and search indexing; `node build.js --staging`
   (or `--preview`) includes them and passes `staging: true` explicitly to the page
-  renderer. Page files expose the same schema field but are not suppressed yet.
+  renderer. Page front matter still accepts the Boolean for compatibility, but SCM does not expose it in `pages.fields` and pages are not suppressed. For existing repositories, delete unsupported `x-agentum.standardFields` from `content-schema.json`; inline the visibility field in collection declarations instead.
   A string such as `sichtbar: "false"` only warns during the compatibility build and
   fails `npm run validate:content`. The SCM-side partner contract is
   `scm/docs/implementation-order-visibility.md`; keep UI/workflow behavior there.
 - **Templates are plain JS.** `templates/layout.js` and `templates/page.js` own structure.
-  Form modules add `templates/contact-form.js`; a page opts in with a `form:` mapping in
-  front matter. Never put form HTML in Markdown.
+  Form modules add `templates/contact-form.js`; a page opts in with a `form:` mapping in front matter. Secure form modules use the separate optional `templates/secure-form.js` / `secure_form:` hook. Optional `extra_css` accepts only root-relative local `.css` paths. Never put form HTML in Markdown.
 - **Raster header focus is centralized.** `kopfbild.bild` renders as a separate
   `<figure class="header-image">` before the unchanged text hero. Optional
   `kopfbild.fokus` has `desktop`, `tablet`, and `mobil` stages; each optional `x`/`y`
@@ -47,12 +46,7 @@ This site is a flat-file static site. There is no framework and no server runtim
   queries so fractional viewport widths have no gaps. Header images are above-fold and use
   eager loading plus async decoding. `alt` remains optional (`alt=""` is allowed for a
   deliberate decorative image), but recommend descriptive text.
-- **Focus rollout remains phased.** This generator currently supplies schema, validation,
-  rendering, CSS, and CSP hashes only (Phase A). Do not add dotted/nested focus fields or
-  new keys to `x-agentum.pages` before the SCM supports safe nested paths and min/max
-  constraints (Phase B). A later explicit Phase C migration may add the six focus controls;
-  until then editors use YAML source or a generic metadata editor. Do not claim a dedicated
-  focus picker/UI exists, and do not rewrite existing repositories automatically.
+- **Focus rollout is at Phase C for newly generated repositories.** SCM exposes optional plain-string `kopfbild.bild` and `kopfbild.alt` controls plus six dotted integer controls `kopfbild.fokus.{desktop,tablet,mobil}.{x,y}` with bounds 0–100. Empty focus controls inherit; never add a default 50 that would force explicit values. Existing repositories opt in by updating their contract; nothing is retrofitted automatically. Do not claim a dedicated visual focus picker exists.
 - **Build:** `npm run build` (or `node build.js`) renders `content/` into `dist/` and copies `assets/` verbatim. Use
   `npm run validate:content` in CI when the repository has migrated to the strict content contract.
   `node --watch --watch-path=content --watch-path=assets --watch-path=templates build.js`

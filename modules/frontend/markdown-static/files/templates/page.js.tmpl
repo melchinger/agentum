@@ -13,6 +13,8 @@ const esc = (value = "") =>
 
 const contactFormPath = path.join(__dirname, "contact-form.js");
 const contactForm = fs.existsSync(contactFormPath) ? require(contactFormPath) : null;
+const secureFormPath = path.join(__dirname, "secure-form.js");
+const secureForm = fs.existsSync(secureFormPath) ? require(secureFormPath) : null;
 
 const hasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key);
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -151,10 +153,16 @@ function page(site, p, context = {}) {
   const { staging = false, blocks = [], collections = [] } = context;
   const parts = [headerImageHtml(p), heroHtml(p)];
   const hasForm = Object.prototype.hasOwnProperty.call(p, "form");
+  const hasSecureForm = Object.prototype.hasOwnProperty.call(p, "secure_form");
 
   if (hasForm && !contactForm) {
     throw new Error(
       "Page declares `form` front matter, but templates/contact-form.js is missing. Install a compatible form module."
+    );
+  }
+  if (hasSecureForm && !secureForm) {
+    throw new Error(
+      "Page declares `secure_form` front matter, but templates/secure-form.js is missing. Install a compatible secure form module."
     );
   }
 
@@ -166,6 +174,13 @@ function page(site, p, context = {}) {
     parts.push(`<section class="section">
   <div class="container">
 ${contactForm(p.form)}
+  </div>
+</section>`);
+  }
+  if (hasSecureForm) {
+    parts.push(`<section class="section">
+  <div class="container">
+${secureForm(p.secure_form)}
   </div>
 </section>`);
   }

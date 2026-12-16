@@ -12,8 +12,7 @@
 The header files configure a restrictive Content Security Policy, HSTS, referrer and
 permissions policies, clickjacking protection, MIME sniffing protection, and caching for
 static assets. Do not delete them from the deployed `dist/` directory. If the hosting
-provider uses Caddy, nginx, a CDN or another server, translate the same headers into that
-provider's configuration and verify them over HTTPS in production.
+provider uses Caddy, nginx, a CDN or another server, translate the same headers into that provider's configuration and verify them over HTTPS in production. In particular, Caddy ignores `_headers` and `.htaccess`; SSM does not ingest them automatically. Treat the generated header value as the source of truth and configure the Caddy site explicitly.
 
 The generated CSP intentionally permits outbound HTTPS connections only for an explicitly
 configured form gateway. Keep all fonts, scripts, styles and ordinary images local. If a
@@ -27,6 +26,10 @@ styles, and sites without image focus retain the original CSP. Browsers without 
 `style-src-attr`/`unsafe-hashes` support safely reject the attribute and use the CSS
 50%/50% fallback. After changing header rendering, verify that generated hashes still
 match the byte-exact `style` attribute values in each built page.
+
+SCM live domains normally use `npm run build`. A separate protected SSM staging domain must be configured externally with `buildCommand=npm run build:staging`; current SCM cannot auto-configure a differing staging command. Protect staging with SSM basic authentication (bcrypt in the Caddy snippet; the create response returns the one-time password). `noindex` and `Disallow: /` reduce discovery but are not access control.
+
+SSM can provide persistent log-based statistics without extra analytics JavaScript. `STATS_DOMAIN=off` disables GoAccess reports only; it does not claim to disable persistent request-log ingestion. Fill privacy placeholders with the actual operator and retention details.
 
 Set a real `meta.base_url`, site-specific `meta.site_title`, and description before
 publishing. Pages can set `noindex: true` or `sitemap: false` in front matter when they

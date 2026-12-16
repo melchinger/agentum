@@ -62,11 +62,7 @@ Each axis is an integer from `0` to `100`: `0` means left/top and `100` means ri
 
 Focus applies only to raster sources in `kopfbild.bild`. Obvious `.svg` and `data:image/svg+xml` sources may still render as header images, but supplied focus is diagnosed and no focus style is emitted. Video, poster, SVG scenes, Markdown images, and other hero media are outside this feature. Without `fokus`, no style attribute is emitted; without `kopfbild`, existing page markup is unchanged.
 
-Rollout is deliberately phased:
-
-- **Phase A (current):** schema, validation, rendered header image, responsive CSS, and safe CSP hashes are generated; `x-agentum.pages.fields` stays unchanged.
-- **Phase B:** SCM deploys safe nested paths plus typed `min`/`max` support.
-- **Phase C:** a later, explicit migration may add six labelled focus fields (and optionally `kopfbild.alt`) to `pages.fields`. Existing repositories opt in; nothing is rewritten automatically. Until then, edit the YAML source or use a generic metadata editor rather than assuming a dedicated focus UI exists.
+Rollout is now at **Phase C** for newly generated repositories: SCM exposes optional plain-string fields for `kopfbild.bild` and `kopfbild.alt`, plus the six dotted integer focus fields with `min: 0` and `max: 100`. Empty focus fields inherit exactly as described above; the contract deliberately supplies no default 50, so explicit 0 and 100 are preserved. Existing repositories opt in by updating their `content-schema.json`; the generator never rewrites them automatically. These are structured controls, not a dedicated visual focus picker.
 
 ## Visibility in production and staging
 
@@ -88,10 +84,7 @@ hidden content for review. Do not write `sichtbar: "false"`: the quoted value is
 string, which warns in the compatibility build and fails `npm run validate:content`.
 A missing field and `sichtbar: true` both mean visible.
 
-Page files offer the same field in the schema for forward compatibility, but page-level
-suppression is intentionally not active yet. The SCM implementation partner for this
-contract is `scm/docs/implementation-order-visibility.md`; cookies, tracking, roles, and
-runtime visibility do not belong in the static site.
+Page front matter keeps accepting the Boolean field for forward compatibility, but it is intentionally absent from SCM `pages.fields` and page-level suppression is not active. SCM exposes `sichtbar` only where a block or collection declaration includes it. The SCM implementation partner for this contract is `scm/docs/implementation-order-visibility.md`; cookies, tracking, roles, and runtime visibility do not belong in the static site.
 
 Optional page blocks are Markdown files in `content/<page>/blocks/` (also accepting
 `bloecke/`). Hidden blocks are filtered before sections are assembled, so they do not
@@ -103,7 +96,28 @@ Store editable images in `assets/images/` and downloads in `assets/downloads/`. 
 
 ## Editing with SCM
 
-Configure SCM with `contentDir=content`, `buildCommand=npm run build`, and `buildDir=dist`. Pages are editable according to `x-agentum.pages`; `site.md` is locked for normal editorial page maintenance and `content-schema.json` is outside the page tree. Site administrators maintain those technical files when navigation, global metadata, or the editing contract changes.
+Configure SCM with `contentDir=content`, `buildCommand=npm run build`, and `buildDir=dist`. The editorial URL and domain settings are SCM administration, not content-schema keys. SCM supports branding and optional editor allow-lists under `x-agentum`; omit `editorAccess` by default so a new site is not accidentally locked down. For example:
+
+```json
+{
+  "x-agentum": {
+    "branding": {
+      "name": "Example site",
+      "logo": "assets/images/logo.png",
+      "font": "assets/fonts/site.woff2",
+      "accent": "#1e6663"
+    },
+    "editorAccess": {
+      "pages": ["**"],
+      "collections": ["news"]
+    }
+  }
+}
+```
+
+Use local WOFF/WOFF2 fonts. Editors save content, test it on staging, and publish the live build according to their assigned SCM role. SCM duplication applies to collection entries: a duplicate starts unpublished and continues referencing shared writable media; assets are shared, not copied.
+
+Pages are editable according to `x-agentum.pages`; `site.md` is locked for normal editorial page maintenance and `content-schema.json` is outside the page tree. Site administrators maintain those technical files when navigation, global metadata, or the editing contract changes. Existing repositories that still contain unsupported `x-agentum.standardFields` must delete that key.
 
 ## Technical files
 
@@ -117,7 +131,7 @@ Editors should normally change page `index.md` files and writable assets only.
 
 ## Optional collections
 
-Repeatable editorial entries are not pages. Add them deliberately under `x-agentum.collections` in `content-schema.json`, using only fields supported by SCM. A collection needs a label, path, title field, and field definitions. Paths may contain a simple `{lang}` placeholder. Copy `x-agentum.standardFields.visibility` into the collection's `fields` array to expose the standard `Öffentlich sichtbar` control. If it contains image or file uploads, add every upload target to `x-agentum.assets.writable` and use the same target in the collection field. Collection Markdown uses the field name `body`; no other collection field may use type `markdown`.
+Repeatable editorial entries are not pages. Add them deliberately under `x-agentum.collections` in `content-schema.json`, using only fields supported by SCM. A collection needs a label, path, title field, and field definitions. Paths may contain a simple `{lang}` placeholder. Inline `{ "name": "sichtbar", "type": "boolean", "label": "Öffentlich sichtbar", "default": true }` in the collection's `fields` array to expose visibility. If it contains image or file uploads, add every upload target to `x-agentum.assets.writable` and use the same target in the collection field. Collection Markdown uses the field name `body`; no other collection field may use type `markdown`.
 
 A page renders collections named in its `collections` frontmatter array, for example
 `collections: [news]`. The generic renderer uses the collection label and title field;

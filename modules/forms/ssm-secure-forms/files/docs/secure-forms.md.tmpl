@@ -1,0 +1,45 @@
+# Secure forms with SSM
+
+This website contains only a browser client. An external, protected SSM installation must expose the same-origin `POST /secure-form/submit` endpoint and hold the admin-only profile, fixed server recipient, retention policy, and decryption authority. Do not publish server profiles, recipients, capabilities, passwords, API keys, or tokens in this repository.
+
+The starter form is text-only and therefore uses no attachment profile. Current SSM profiles require at least one upload slot, so enable a profile only when adding attachments. Add up to two `secure_form.uploads` entries whose `slot`, required flag, extension list, and limits exactly match the SSM profile. The browser contract is `attachments: [{slot,name,size,data}]` with PDF/TXT/JPG/JPEG/PNG/GIF, no more than 6 MiB per file and 12 MiB total. This module deliberately does **not** implement the legacy top-level `pdf` V2 variant.
+
+Example page upload configuration matching `secure-form-profile.example.json`:
+
+```yaml
+secure_form:
+  endpoint: /secure-form/submit
+  max_total_bytes: 6291456
+  uploads:
+    - slot: attachment
+      label: Attachment
+      required: false
+      max_bytes: 6291456
+      extensions: [pdf, txt, jpg, jpeg, png, gif]
+```
+
+Configure the external SSM checkout with a fixed recipient and password, then apply the attachment profile separately. These commands run from the SSM administration checkout; do not install its tooling or copy secrets into this site:
+
+```bash
+printf '%s\n' "$SECURE_FORM_PASSWORD" | python client/ssm.py secureform form.example.com \
+  --recipient office@example.com --password-stdin
+python client/ssm.py secureform form.example.com \
+  --profile /secure/admin/profiles/sensible-anfrage.json
+```
+
+The browser sends only declared user fields as strings and requires `privacy: "1"`; captcha responses are a separate top-level object. Client checks are usability only and the SSM profile is authoritative. Exactly `201 {"ok":true}` is success. A 502 response means the submission was stored but notification failed, so the form locks to prevent duplicates. A 503, timeout, network failure, malformed 201, or unknown status has an uncertain outcome and also locks. There is no automatic retry.
+
+Stored data is encrypted at rest, not end-to-end encrypted: privileged server administrators can decrypt it. Replace the generated privacy placeholder with the actual operator, retention period, fixed recipient, and processing details.
+
+If Friendly Captcha is installed, merge this nested block into the existing `secure_form:` mapping; do not replace its fields or uploads:
+
+```yaml
+secure_form:
+  captcha:
+    provider: friendlycaptcha
+    sitekey: REPLACE_WITH_PUBLIC_SITEKEY
+    endpoint: eu
+    start_mode: auto
+```
+
+The API key remains on SSM. Add `sensible-anfrage` to `content/site.md` navigation manually. The generated `_headers`/`.htaccess` are references for the required CSP; Caddy does not consume them, so translate the headers into the Caddy site configuration.

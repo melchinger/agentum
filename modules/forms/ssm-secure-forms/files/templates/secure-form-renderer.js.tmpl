@@ -1,0 +1,134 @@
+const shared = require("./contact-form-renderer.js");
+
+const esc = (value = "") => String(value)
+  .replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+const allowedExtensions = new Set(["pdf", "txt", "jpg", "jpeg", "png", "gif"]);
+const reservedControlNames = new Set([
+  "privacy", "reset", "submit", "checkvalidity", "reportvalidity", "elements", "queryselector",
+  "queryselectorall", "dataset", "addeventlistener", "removeeventlistener", "setattribute",
+  "constructor", "prototype", "__proto__"
+]);
+
+function validateControlNames(fields, uploads) {
+  const seen = new Set(["privacy"]);
+  for (const [kind, entries, key] of [["fields", fields, "name"], ["uploads", uploads, "slot"]]) {
+    entries.forEach((entry, index) => {
+      const name = entry && typeof entry[key] === "string" ? entry[key] : "";
+      const normalized = name.toLowerCase();
+      if (reservedControlNames.has(normalized)) throw new Error(`secure_form.${kind}[${index}].${key} is reserved.`);
+      if (seen.has(normalized)) throw new Error(`secure_form.${kind}[${index}].${key} duplicates another control name.`);
+      seen.add(normalized);
+    });
+  }
+}
+
+function endpointUrl(value) {
+  const endpoint = value == null ? "/secure-form/submit" : String(value).trim();
+  if (!/^\/[A-Za-z0-9][A-Za-z0-9/_-]*$/.test(endpoint) || endpoint.includes("..") || endpoint !== "/secure-form/submit") {
+    throw new Error("secure_form.endpoint must be the same-origin path /secure-form/submit.");
+  }
+  return endpoint;
+}
+
+function textField(field, index) {
+  if (!field || typeof field !== "object" || Array.isArray(field)) throw new Error(`secure_form.fields[${index}] must be an object.`);
+  if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(field.name || "")) throw new Error(`secure_form.fields[${index}].name is invalid.`);
+  if (!["text", "email"].includes(field.type || "text")) throw new Error(`secure_form.fields[${index}].type must be text or email.`);
+  const id = `sf-${field.name}`;
+  const required = field.required ? " required" : "";
+  const maxlength = Number.isInteger(field.maxlength) && field.maxlength > 0 ? ` maxlength="${field.maxlength}"` : "";
+  const autocomplete = field.autocomplete ? ` autocomplete="${esc(field.autocomplete)}"` : "";
+  const control = field.multiline
+    ? `<textarea id="${id}" name="${esc(field.name)}" data-secure-field${required}${maxlength}${autocomplete} aria-describedby="${id}-error"></textarea>`
+    : `<input id="${id}" name="${esc(field.name)}" data-secure-field type="${field.type || "text"}"${required}${maxlength}${autocomplete} aria-describedby="${id}-error">`;
+  return `  <div class="field">
+    <label for="${id}">${esc(field.label || field.name)}</label>
+    ${control}
+    <p id="${id}-error" class="form-status is-error" role="alert" hidden></p>
+  </div>`;
+}
+
+function uploadField(upload, index, labels) {
+  if (!upload || typeof upload !== "object" || Array.isArray(upload)) throw new Error(`secure_form.uploads[${index}] must be an object.`);
+  if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(upload.slot || "")) throw new Error(`secure_form.uploads[${index}].slot is invalid.`);
+  const extensions = Array.isArray(upload.extensions) ? upload.extensions.map((item) => String(item).toLowerCase()) : [];
+  if (!extensions.length || extensions.some((item) => !allowedExtensions.has(item))) throw new Error(`secure_form.uploads[${index}].extensions contains an unsupported type.`);
+  const maxBytes = upload.max_bytes == null ? 6291456 : upload.max_bytes;
+  if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 6291456) throw new Error(`secure_form.uploads[${index}].max_bytes must be at most 6291456.`);
+  const id = `sf-${upload.slot}`;
+  const label = upload.label || upload.slot;
+  const sizeLabel = maxBytes % 1048576 === 0 ? `${maxBytes / 1048576} MiB (${maxBytes.toLocaleString("en-US")} bytes)` : `${maxBytes.toLocaleString("en-US")} bytes`;
+  const hint = upload.hint || `One file up to ${sizeLabel}. Allowed: ${extensions.join(", ").toUpperCase()}. No preview, no virus scan.`;
+  return `  <div class="field secure-upload" data-upload-slot="${esc(upload.slot)}" data-label="${esc(label)}" data-required="${upload.required === true ? "true" : "false"}" data-max-bytes="${maxBytes}" data-extensions="${esc(extensions.join(","))}">
+    <label for="${id}">${esc(label)}${upload.required ? " *" : ""}</label>
+    <input type="file" id="${id}" name="${esc(upload.slot)}" accept="${extensions.map((item) => `.${item}`).join(",")}"${upload.required ? " required" : ""} aria-describedby="${id}-hint ${id}-selection ${id}-error">
+    <p id="${id}-hint" class="form-hint">${esc(hint)}</p>
+    <div id="${id}-selection" class="file-selection" aria-live="polite"></div>
+    <p id="${id}-error" class="form-status is-error" role="alert" hidden tabindex="-1"></p>
+    <button type="button" class="btn btn--secondary remove-file" hidden>${esc(labels.remove_file || "Remove attachment")}</button>
+  </div>`;
+}
+
+module.exports = function secureForm(form = {}) {
+  if (!form || typeof form !== "object" || Array.isArray(form)) throw new Error("secure_form must be an object.");
+  for (const forbidden of ["recipient", "capability", "password", "api_token", "token", "profile"]) {
+    if (Object.prototype.hasOwnProperty.call(form, forbidden)) throw new Error(`secure_form.${forbidden} must never be browser configuration.`);
+  }
+  const endpoint = endpointUrl(form.endpoint);
+  const fields = Array.isArray(form.fields) ? form.fields : [];
+  if (!fields.length || fields.length > 6) throw new Error("secure_form.fields must contain between 1 and 6 fields.");
+  const uploads = form.uploads == null ? [] : form.uploads;
+  if (!Array.isArray(uploads) || uploads.length > 2) throw new Error("secure_form.uploads must contain at most two profile slots.");
+  validateControlNames(fields, uploads);
+  const maxTotal = form.max_total_bytes == null ? 12582912 : form.max_total_bytes;
+  if (!Number.isInteger(maxTotal) || maxTotal < 1 || maxTotal > 12582912) throw new Error("secure_form.max_total_bytes must be at most 12582912.");
+  const privacyUrl = shared.safeUrl(form.privacy_url, "secure_form.privacy_url", true);
+  if (!privacyUrl.startsWith("/") || privacyUrl.startsWith("//")) throw new Error("secure_form.privacy_url must be root-relative.");
+  const labels = form.labels || {};
+  const captcha = shared.captchaHtml(form.captcha, labels, "secure_form.captcha");
+  const data = {
+    sending: labels.sending || "Sending securely…",
+    success: labels.success || "Your enquiry was transmitted and stored encrypted. We will get back to you.",
+    storedNotice: labels.stored_notice_failed || "Your data was stored encrypted, but the e-mail notification failed. Please do not send again. Use Start a new enquiry only for a deliberately new submission.",
+    unknown: labels.outcome_unknown || "The outcome of the transmission is unclear. Please do not blindly resend. Start a new enquiry enables a deliberate retry.",
+    rejected: labels.rejected || "The submission could not be processed.",
+    tooLarge: labels.too_large || "The submission is too large. Each file may be at most 6 MiB, 12 MiB together.",
+    rateLimited: labels.rate_limited || "Too many requests or the storage quota is reached. Please try again later.",
+    checkFields: labels.check_fields || "Please review the highlighted entries.",
+    fieldInvalid: labels.field_invalid || "Please review this field.",
+    fileEmpty: labels.file_empty || "The selected file is empty.",
+    fileLarge: labels.file_too_large || "The selected file is too large.",
+    fileType: labels.file_type || "This file type is not allowed.",
+    fileRequired: labels.file_required || "Please choose the required file.",
+    totalLarge: labels.total_too_large || "The files together exceed 12 MiB.",
+    captchaMissing: captcha.labels?.missing || "",
+    captchaExpired: captcha.labels?.expired || "",
+    captchaError: captcha.labels?.error || ""
+  };
+  const attributes = Object.entries(data).map(([key, value]) => ` data-${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${esc(value)}"`).join("");
+  const privacy = labels.privacy || "I have read the privacy notice.";
+  const hint = labels.hint || "Your entries and files are transmitted to our server and stored there encrypted. They are deleted after the retention period. Details: privacy notice.";
+
+  return `<form id="secureForm" class="contact-form secure-form" data-action="${esc(endpoint)}" data-max-total-bytes="${maxTotal}"${captcha.configured ? ' data-captcha="friendlycaptcha"' : ""}${attributes} novalidate aria-busy="false">
+  <fieldset id="secureFormFields" disabled>
+${fields.map(textField).join("\n")}
+${uploads.map((upload, index) => uploadField(upload, index, labels)).join("\n")}
+  <div class="field field--check">
+    <input id="sf-privacy" name="privacy" type="checkbox" required value="1" aria-describedby="sf-privacy-error">
+    <label for="sf-privacy">${esc(privacy)} <a href="${esc(privacyUrl)}">${esc(labels.privacy_link || "Privacy notice")}</a></label>
+    <p id="sf-privacy-error" class="form-status is-error" role="alert" hidden></p>
+  </div>
+  <p class="form-hint">${esc(hint)}</p>
+${captcha.markup}
+  <button type="submit" class="btn"${captcha.configured ? " disabled" : ""}>${esc(labels.submit || "Send securely")}</button>
+  </fieldset>
+  <p id="secureFormStatus" class="form-status" role="status" aria-live="polite" tabindex="-1" hidden></p>
+  <button id="secureFormReset" type="button" class="btn btn--secondary" hidden>${esc(labels.reset || "Start a new enquiry")}</button>
+  <noscript><p class="form-hint">${esc(labels.noscript || "This form requires JavaScript. Without it, your enquiry cannot be transmitted securely.")}</p></noscript>
+</form>
+<div id="secureFormThanks" class="form-thanks" role="status" aria-live="polite" tabindex="-1" hidden><strong>${esc(labels.success_title || "Thank you!")}</strong> ${esc(data.success)}</div>
+${captcha.scripts ? `${captcha.scripts}\n` : ""}<script src="/js/secure-form.js" defer></script>`;
+};
+
+module.exports.endpointUrl = endpointUrl;
+module.exports.validateControlNames = validateControlNames;

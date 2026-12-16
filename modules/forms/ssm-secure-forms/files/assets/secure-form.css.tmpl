@@ -1,0 +1,9 @@
+.secure-form fieldset { display: grid; gap: var(--space-md); margin: 0; padding: 0; border: 0; min-width: 0; }
+.secure-form .file-selection { overflow-wrap: anywhere; font-weight: 600; margin: 0; }
+.secure-form [aria-invalid="true"] { border-color: var(--error); }
+.btn--secondary { background: var(--surface); color: var(--accent); border: 1px solid var(--accent); }
+.secure-form .is-notice { padding: var(--space-md); border-left: 4px solid var(--accent); background: var(--surface-soft); }
+.secure-form input[type="file"] { max-width: 100%; }
+@media (max-width: 375px) {
+  .secure-form .btn { width: 100%; }
+}

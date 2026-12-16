@@ -33,6 +33,7 @@ const { validateManifestCollection } = require("../scripts/validate-manifests");
 const { mergeCargoDependencies, renderCargoDependencies } = require("../scripts/lib/cargo-dependencies");
 const { applyNpmDependencies, mergeNpmDependencies } = require("../scripts/lib/npm-dependencies");
 const { buildCatalog, catalogPath } = require("../scripts/generate-catalog");
+const { runStaticFormClientTests } = require("./static-form-clients");
 
 const repoRoot = path.resolve(__dirname, "..");
 const pendingAsyncTests = [];
@@ -481,14 +482,26 @@ runTest("composes a static content site with a chosen mail strategy", () => {
     assert.deepEqual(contract["x-agentum"].assets.writable, ["assets/images", "assets/downloads"]);
     const focusAxis = contract.$defs.page.properties.kopfbild.properties.fokus.properties.desktop.properties.x;
     assert.deepEqual(focusAxis, { type: "integer", minimum: 0, maximum: 100 });
+    assert.equal(Object.prototype.hasOwnProperty.call(contract["x-agentum"], "standardFields"), false);
     assert.deepEqual(
       contract["x-agentum"].pages.fields.map((field) => [field.name, field.type]),
       [
         ["title", "string"], ["description", "text"], ["eyebrow", "string"],
         ["hero_title", "string"], ["hero_sub", "text"], ["og_image", "string"],
-        ["sichtbar", "boolean"], ["noindex", "boolean"], ["sitemap", "boolean"], ["body", "markdown"]
+        ["noindex", "boolean"], ["sitemap", "boolean"], ["kopfbild.bild", "string"],
+        ["kopfbild.alt", "string"], ["kopfbild.fokus.desktop.x", "integer"],
+        ["kopfbild.fokus.desktop.y", "integer"], ["kopfbild.fokus.tablet.x", "integer"],
+        ["kopfbild.fokus.tablet.y", "integer"], ["kopfbild.fokus.mobil.x", "integer"],
+        ["kopfbild.fokus.mobil.y", "integer"], ["body", "markdown"]
       ]
     );
+    assert.ok(contract["x-agentum"].pages.fields.length < 30);
+    for (const field of contract["x-agentum"].pages.fields.filter((entry) => entry.name.startsWith("kopfbild.fokus."))) {
+      assert.equal(field.type, "integer");
+      assert.equal(field.min, 0);
+      assert.equal(field.max, 100);
+      assert.equal(Object.prototype.hasOwnProperty.call(field, "default"), false);
+    }
   });
 });
 
@@ -732,7 +745,7 @@ runTest("markdown-static applies block and collection visibility before renderin
       titleField: "title",
       fields: [
         { name: "title", type: "string", label: "Title", required: true },
-        schema["x-agentum"].standardFields.visibility,
+        { name: "sichtbar", type: "boolean", label: "Öffentlich sichtbar", default: true },
         { name: "body", type: "markdown", label: "Content" }
       ]
     };
@@ -2102,6 +2115,123 @@ runAsyncTest("cli validates explains and generates composed projects", async () 
         assert.ok(payload.modules.includes("fastapi"));
       });
   });
+});
+
+runTest("static secure forms and Friendly Captcha compose without clobbering and fail closed", () => {
+  withTempDir((tempDir) => {
+    const targetDir = path.join(tempDir, "site");
+    const result = collectCompositionOperations(repoRoot, {
+      targetDir,
+      projectName: "Secure Site",
+      profile: "static-content-site",
+      modules: ["static-mail-gateway", "friendly-captcha", "ssm-secure-forms"],
+      policies: []
+    });
+    applyOperations(targetDir, result.operations);
+    assert.equal(compositionDoctor(repoRoot, targetDir).ok, true);
+
+    const pkg = JSON.parse(fs.readFileSync(path.join(targetDir, "package.json"), "utf8"));
+    assert.equal(pkg.dependencies["@friendlycaptcha/sdk"], "1.1.5");
+    assert.equal(pkg.scripts.prebuild, "node scripts/copy-captcha-assets.js");
+    assert.equal(pkg.scripts["prebuild:staging"], "node scripts/copy-captcha-assets.js");
+    assert.equal(pkg.scripts["prevalidate:content"], "node scripts/copy-captcha-assets.js");
+    assert.match(fs.readFileSync(path.join(targetDir, "templates", "contact-form.js"), "utf8"), /module\.exports = require\("\.\/contact-form-renderer\.js"\);/);
+    assert.equal(fs.existsSync(path.join(targetDir, "templates", "secure-form.js")), true);
+
+    const sdkDir = path.join(targetDir, "node_modules", "@friendlycaptcha", "sdk");
+    fs.mkdirSync(sdkDir, { recursive: true });
+    fs.writeFileSync(path.join(sdkDir, "site.min.js"), "window.frcaptcha={attach:function(){}};\n");
+    childProcess.execFileSync(process.execPath, ["scripts/copy-captcha-assets.js"], { cwd: targetDir });
+    assert.match(fs.readFileSync(path.join(targetDir, "assets", "js", "vendor", "friendly-captcha.min.js"), "utf8"), /frcaptcha/);
+
+    const contact = require(path.join(targetDir, "templates", "contact-form-renderer.js"));
+    const captcha = {
+      provider: "friendlycaptcha", sitekey: "public_sitekey_12345", endpoint: "eu", start_mode: "auto"
+    };
+    const renderedContact = contact({
+      endpoint: "/mail/send", recipient: "hello@example.test", fallback_email: "hello@example.test",
+      fields: [{ name: "message", label: "Message", required: true }], captcha
+    });
+    assert.match(renderedContact, /data-api-endpoint="https:\/\/eu\.frcapi\.com"/);
+    assert.match(renderedContact, /button type="submit" class="btn" disabled/);
+    assert.throws(() => contact({ endpoint: "/mail/send", captcha: { provider: "other", sitekey: "public_sitekey_12345" } }), /provider must be friendlycaptcha/);
+    assert.throws(() => contact({ endpoint: "/mail/send", captcha: { provider: "friendlycaptcha", sitekey: "public_sitekey_12345", token: "secret" } }), /must never be public/);
+
+    const secure = require(path.join(targetDir, "templates", "secure-form-renderer.js"));
+    const renderedSecure = secure({
+      endpoint: "/secure-form/submit", privacy_url: "/privacy/",
+      fields: [{ name: "message", type: "text", label: "Message", required: true }],
+      uploads: [{ slot: "attachment", label: "Attachment", max_bytes: 6291456, extensions: ["pdf"] }],
+      captcha
+    });
+    assert.match(renderedSecure, /id="secureForm"/);
+    assert.match(renderedSecure, /fieldset id="secureFormFields" disabled/);
+    assert.match(renderedSecure, /data-upload-slot="attachment"/);
+    assert.match(renderedSecure, /name="message" data-secure-field/);
+    assert.match(renderedSecure, /id="secureFormThanks"[^>]+role="status"[^>]+tabindex="-1"/);
+    assert.throws(() => secure({ endpoint: "https://evil.test/secure-form/submit", privacy_url: "/privacy/", fields: [{ name: "message" }] }), /same-origin/);
+    assert.throws(() => secure({ privacy_url: "/privacy/", recipient: "attacker@example.test", fields: [{ name: "message" }] }), /must never be browser/);
+    assert.throws(() => secure({ privacy_url: "/privacy/", fields: [{ name: "privacy" }] }), /reserved/);
+    assert.throws(() => secure({ privacy_url: "/privacy/", fields: [{ name: "reset" }] }), /reserved/);
+    assert.throws(() => secure({ privacy_url: "/privacy/", fields: [{ name: "x" }, { name: "X" }] }), /duplicates/);
+    assert.throws(() => secure({ privacy_url: "/privacy/", fields: [{ name: "x" }], uploads: [{ slot: "x", extensions: ["txt"] }] }), /duplicates/);
+    assert.throws(() => secure({ privacy_url: "/privacy/", fields: [{ name: "x" }], uploads: [{ slot: "a", extensions: ["txt"] }, { slot: "A", extensions: ["txt"] }] }), /duplicates/);
+    const lowerLimit = secure({ privacy_url: "/privacy/", fields: [{ name: "x" }], uploads: [{ slot: "attachment", max_bytes: 1048576, extensions: ["txt"] }] });
+    assert.match(lowerLimit, /One file up to 1 MiB \(1,048,576 bytes\)/);
+
+    const profileExample = JSON.parse(fs.readFileSync(path.join(targetDir, "docs", "secure-form-profile.example.json"), "utf8"));
+    assert.deepEqual(Object.keys(profileExample).sort(), ["fields", "maxFiles", "maxTotalBytes", "uploads", "version"]);
+    assert.equal(profileExample.version, 1);
+    assert.deepEqual(Object.keys(profileExample.fields), ["name", "email", "message", "privacy"]);
+    assert.deepEqual(profileExample.fields.privacy, { label: "Privacy consent", required: true, maxChars: 1, type: "exact", value: "1" });
+    assert.deepEqual(Object.keys(profileExample.uploads), ["attachment"]);
+    assert.equal(profileExample.maxFiles, 1);
+
+    const jsonDocument = (frontmatter, body = "") => `---\n${JSON.stringify(frontmatter)}\n---\n\n${body}\n`;
+    fs.writeFileSync(path.join(targetDir, "content", "site.md"), jsonDocument({
+      meta: { site_name: "Secure Site", site_title: "Secure Site", lang: "en", base_url: "https://example.test/" }, nav: [], contact: {}, footer: {}
+    }));
+    fs.writeFileSync(path.join(targetDir, "content", "startseite", "index.md"), jsonDocument({ slug: "", title: "Home" }));
+    fs.writeFileSync(path.join(targetDir, "content", "datenschutz", "index.md"), jsonDocument({ slug: "privacy", title: "Privacy" }));
+    fs.writeFileSync(path.join(targetDir, "content", "kontakt", "index.md"), jsonDocument({
+      slug: "kontakt", title: "Contact", form: { endpoint: "/mail/send", recipient: "hello@example.test", fields: [{ name: "message" }], captcha }
+    }));
+    fs.writeFileSync(path.join(targetDir, "content", "sensible-anfrage", "index.md"), jsonDocument({
+      slug: "sensible-anfrage", title: "Secure", extra_css: ["/secure-form.css"], secure_form: {
+        endpoint: "/secure-form/submit", privacy_url: "/privacy/", fields: [{ name: "message", required: true }], captcha
+      }
+    }));
+    const markedDir = path.join(targetDir, "node_modules", "marked");
+    const yamlDir = path.join(targetDir, "node_modules", "yaml");
+    fs.mkdirSync(markedDir, { recursive: true });
+    fs.mkdirSync(yamlDir, { recursive: true });
+    fs.writeFileSync(path.join(markedDir, "index.js"), `class Renderer {}\nconst marked = { Renderer, setOptions() {}, parse(value) { return value ? '<p>' + value + '</p>' : ''; }, lexer() { return []; } };\nmodule.exports = { marked };\n`);
+    fs.writeFileSync(path.join(yamlDir, "index.js"), `module.exports = { parse: JSON.parse };\n`);
+    childProcess.execFileSync(process.execPath, ["build.js"], { cwd: targetDir });
+    const headers = fs.readFileSync(path.join(targetDir, "dist", "_headers"), "utf8");
+    assert.match(headers, /frame-src 'self' https:\/\/eu\.frcapi\.com/);
+    assert.match(headers, /connect-src 'self'[^;]*https:\/\/eu\.frcapi\.com/);
+    assert.doesNotMatch(headers, /unsafe-inline|unsafe-eval/);
+    assert.match(fs.readFileSync(path.join(targetDir, "dist", "kontakt", "index.html"), "utf8"), /frc-captcha/);
+    assert.match(fs.readFileSync(path.join(targetDir, "dist", "sensible-anfrage", "index.html"), "utf8"), /secureForm/);
+
+    delete require.cache[require.resolve(path.join(targetDir, "assets", "js", "friendly-captcha.js"))];
+    require(path.join(targetDir, "assets", "js", "friendly-captcha.js"));
+    assert.equal(globalThis.AgentumCaptcha.validResponse(".UNINITIALIZED"), false);
+    assert.equal(globalThis.AgentumCaptcha.validResponse(".RESET"), false);
+    assert.equal(globalThis.AgentumCaptcha.validResponse("solution-token"), true);
+    delete require.cache[require.resolve(path.join(targetDir, "assets", "js", "secure-form.js"))];
+    require(path.join(targetDir, "assets", "js", "secure-form.js"));
+    assert.equal(globalThis.AgentumSecureForm.classifyResponse(201, { ok: true }), "success");
+    assert.equal(globalThis.AgentumSecureForm.classifyResponse(201, { ok: false }), "unknown");
+    assert.equal(globalThis.AgentumSecureForm.classifyResponse(502, null), "stored");
+    assert.equal(globalThis.AgentumSecureForm.classifyResponse(503, null), "unknown");
+    assert.equal(globalThis.AgentumSecureForm.classifyResponse(403, null), "rejected");
+  });
+});
+
+runAsyncTest("actual static form clients enforce payload and in-flight invariants", async () => {
+  await runStaticFormClientTests(repoRoot);
 });
 
 runAsyncTest("wizard guides through a desktop app setup", async () => {

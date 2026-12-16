@@ -1,0 +1,44 @@
+---
+slug: sensible-anfrage
+title: Secure enquiry
+eyebrow: Confidential contact
+hero_title: Send a secure enquiry
+hero_sub: Use this form for information that should be stored encrypted by our secure form service.
+description: Secure text enquiry.
+extra_css:
+  - /secure-form.css
+secure_form:
+  endpoint: /secure-form/submit
+  privacy_url: /privacy/
+  max_total_bytes: 12582912
+  fields:
+    - name: name
+      type: text
+      label: Name
+      required: true
+      maxlength: 120
+      autocomplete: name
+    - name: email
+      type: email
+      label: Email
+      required: true
+      maxlength: 254
+      autocomplete: email
+    - name: message
+      type: text
+      label: Message
+      required: true
+      multiline: true
+      maxlength: 4000
+  labels:
+    privacy: I have read how this enquiry is processed.
+    privacy_link: Privacy notice
+    submit: Send securely
+    sending: Sending securely…
+    hint: "Your entries are transmitted to our server and stored there encrypted. They are deleted after the retention period. Details: privacy notice."
+    success_title: Thank you!
+    success: Your enquiry was transmitted and stored encrypted. We will get back to you.
+    reset: Start a new enquiry
+---
+
+Use this small form for a confidential text enquiry. The operator must configure the matching SSM server profile before publishing.

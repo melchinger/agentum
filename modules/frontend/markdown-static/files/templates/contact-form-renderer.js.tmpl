@@ -1,5 +1,7 @@
 // Shared data-driven contact-form renderer. All text and transport settings come
 // from content front matter; values are escaped before entering HTML.
+const fs = require("node:fs");
+const path = require("node:path");
 const esc = (value = "") => String(value)
   .replaceAll("&", "&amp;")
   .replaceAll('"', "&quot;")
@@ -41,6 +43,49 @@ function safeUrl(value, field, required = false) {
 function safeEmail(value) {
   const email = String(value || "").trim();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "";
+}
+
+function captchaConfig(value, field = "form.captcha") {
+  if (value == null) return null;
+  if (typeof value !== "object" || Array.isArray(value)) throw new Error(`${field} must be an object.`);
+  for (const forbidden of ["apiKey", "api_key", "token", "secret", "password"]) {
+    if (Object.prototype.hasOwnProperty.call(value, forbidden)) throw new Error(`${field}.${forbidden} must never be public configuration.`);
+  }
+  if (value.provider !== "friendlycaptcha") throw new Error(`${field}.provider must be friendlycaptcha.`);
+  const sitekey = typeof value.sitekey === "string" ? value.sitekey.trim() : "";
+  if (!sitekey) throw new Error(`${field}.sitekey is required.`);
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(sitekey)) throw new Error(`${field}.sitekey has an invalid format.`);
+  const endpoint = value.endpoint == null ? "eu" : value.endpoint;
+  if (endpoint !== "eu" && endpoint !== "global") throw new Error(`${field}.endpoint must be eu or global.`);
+  const startMode = value.start_mode == null ? "auto" : value.start_mode;
+  if (!["auto", "focus", "none"].includes(startMode)) throw new Error(`${field}.start_mode must be auto, focus, or none.`);
+  const vendor = path.join(__dirname, "..", "assets", "js", "vendor", "friendly-captcha.min.js");
+  const helper = path.join(__dirname, "..", "assets", "js", "friendly-captcha.js");
+  if (!fs.existsSync(vendor) || !fs.existsSync(helper)) {
+    throw new Error(`${field} is configured, but Friendly Captcha assets are missing. Install the friendly-captcha module and run npm run build.`);
+  }
+  return {
+    sitekey,
+    endpoint: endpoint === "eu" ? "https://eu.frcapi.com" : "https://global.frcapi.com",
+    startMode
+  };
+}
+
+function captchaHtml(captcha, labels = {}, field = "form.captcha") {
+  const config = captchaConfig(captcha, field);
+  if (!config) return { markup: "", scripts: "", configured: false };
+  return {
+    configured: true,
+    markup: `  <div class="captcha-field">
+    <div class="frc-captcha" data-sitekey="${esc(config.sitekey)}" data-api-endpoint="${esc(config.endpoint)}" data-start="${esc(config.startMode)}" tabindex="-1"></div>
+  </div>`,
+    scripts: `<script src="/js/vendor/friendly-captcha.min.js" defer></script>\n<script src="/js/friendly-captcha.js" defer></script>`,
+    labels: {
+      missing: labels.captcha_missing || "Please complete the anti-spam check.",
+      expired: labels.captcha_expired || "The anti-spam check expired — please solve it again.",
+      error: labels.captcha_error || "The anti-spam check could not be loaded. Please try again later."
+    }
+  };
 }
 
 function fieldHtml(field, index) {
@@ -95,9 +140,11 @@ module.exports = function contactForm(form = {}) {
   const privacyLabel = privacyUrl
     ? `<a href="${esc(privacyUrl)}">${privacyText}</a>`
     : privacyText;
+  const captcha = captchaHtml(form.captcha, labels);
 
-  return `<form id="contactForm" class="contact-form"${action}${gateway}${fromName}
-      data-sending="${esc(labels.sending || "Sending…")}" data-network-error="${esc(labels.network_error || "Sending failed — please try again later.")}">
+  return `<form id="contactForm" class="contact-form"${action}${gateway}${fromName}${captcha.configured ? ' data-captcha="friendlycaptcha"' : ""}
+      data-sending="${esc(labels.sending || "Sending…")}" data-network-error="${esc(labels.network_error || "Sending failed — please try again later.")}"
+      data-captcha-missing="${esc(captcha.labels?.missing || "")}" data-captcha-expired="${esc(captcha.labels?.expired || "")}" data-captcha-error="${esc(captcha.labels?.error || "")}">
 ${fields.map(fieldHtml).join("\n")}
   <div class="field field--check">
     <input id="cf-privacy" name="${esc(form.privacy_name || "privacy")}" type="checkbox" required value="${esc(form.privacy_value || "1")}">
@@ -107,12 +154,18 @@ ${fields.map(fieldHtml).join("\n")}
     <label>${esc(labels.honeypot || "Leave this field empty")}<input name="website" type="text" tabindex="-1" autocomplete="off"></label>
   </div>
   <p id="formStatus" class="form-status" role="alert" hidden></p>
-  <button type="submit" class="btn">${esc(labels.submit || "Send message")}</button>
+${captcha.markup}
+  <button type="submit" class="btn"${captcha.configured ? " disabled" : ""}>${esc(labels.submit || "Send message")}</button>
   <p class="form-hint">${esc(labels.hint || "Your details are treated confidentially.")}</p>
-  ${fallbackEmail ? `<noscript><p class="form-hint">JavaScript is required for the form. You can also <a href="mailto:${esc(fallbackEmail)}">contact us by e-mail</a>.</p></noscript>` : `<noscript><p class="form-hint">JavaScript is required to submit this form.</p></noscript>`}
+  ${fallbackEmail ? `<noscript><p class="form-hint">JavaScript is required for the form.${captcha.configured ? ` ${esc(labels.captcha_noscript || "The anti-spam check needs JavaScript; e-mail works without it.")}` : ""} You can also <a href="mailto:${esc(fallbackEmail)}">contact us by e-mail</a>.</p></noscript>` : `<noscript><p class="form-hint">JavaScript is required to submit this form.</p></noscript>`}
 </form>
 <div id="contactThanks" class="form-thanks" hidden>
   <strong>${esc(labels.success_title || "Thank you!")}</strong> ${esc(labels.success || "Your message has been sent.")}
 </div>
-<script src="/js/contact.js" defer></script>`;
+${captcha.scripts ? `${captcha.scripts}\n` : ""}<script src="/js/contact.js" defer></script>`;
 };
+
+module.exports.safeUrl = safeUrl;
+module.exports.fieldHtml = fieldHtml;
+module.exports.captchaConfig = captchaConfig;
+module.exports.captchaHtml = captchaHtml;

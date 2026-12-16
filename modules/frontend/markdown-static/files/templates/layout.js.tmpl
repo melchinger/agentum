@@ -15,6 +15,18 @@ function jsonLd(value) {
   return JSON.stringify(value).replaceAll("<", "\\u003c");
 }
 
+function localStylesheets(values) {
+  if (values == null) return [];
+  if (!Array.isArray(values)) throw new Error("extra_css must be an array of local stylesheet paths.");
+  return values.map((value, index) => {
+    const url = String(value || "").trim();
+    if (!/^\/[A-Za-z0-9][A-Za-z0-9/_-]*\.css(?:\?[A-Za-z0-9._~=&%-]*)?$/.test(url) || url.includes("..")) {
+      throw new Error(`extra_css[${index}] must be a root-relative local .css path.`);
+    }
+    return url;
+  });
+}
+
 function navHtml(site, activeSlug) {
   const nav = (site && site.nav) || [];
   return nav
@@ -28,7 +40,7 @@ function navHtml(site, activeSlug) {
     .join("\n        ");
 }
 
-module.exports = function layout(site, { title, description, slug = "", noindex = false, ogImage = "", body }) {
+module.exports = function layout(site, { title, description, slug = "", noindex = false, ogImage = "", extraCss = [], body }) {
   const meta = (site && site.meta) || {};
   const contact = (site && site.contact) || {};
   const footer = (site && site.footer) || {};
@@ -39,6 +51,7 @@ module.exports = function layout(site, { title, description, slug = "", noindex 
   const lang = meta.lang || "en";
   const locale = lang === "de" ? "de_DE" : lang === "es" ? "es_ES" : "en_US";
   const image = ogImage ? (ogImage.startsWith("http") ? ogImage : base.replace(/\/$/, "") + "/" + ogImage.replace(/^\//, "")) : "";
+  const stylesheets = localStylesheets(extraCss);
   const schema = {
     "@context": "https://schema.org",
     "@graph": [
@@ -81,6 +94,7 @@ ${image ? `<meta property="og:image" content="${esc(image)}">\n<meta property="o
 <meta name="twitter:card" content="${image ? "summary_large_image" : "summary"}">
 <script type="application/ld+json">${jsonLd(schema)}</script>
 <link rel="stylesheet" href="/styles.css">
+${stylesheets.map((url) => `<link rel="stylesheet" href="${esc(url)}">`).join("\n")}
 </head>
 <body>
 

@@ -1,0 +1,88 @@
+(function (root) {
+  "use strict";
+
+  var sentinels = new Set([".UNINITIALIZED", ".UNCONNECTED", ".RESET", ".DESTROYED"]);
+
+  function validResponse(value) {
+    return typeof value === "string" && value.length > 0 && !sentinels.has(value) && value.charAt(0) !== ".";
+  }
+
+  function attach(form, onChange) {
+    var element = form && form.querySelector(".frc-captcha");
+    var state = "loading";
+    var widget = null;
+    var response = "";
+    var listeners = [];
+
+    function notify(nextState, nextResponse) {
+      state = nextState;
+      response = validResponse(nextResponse) ? nextResponse : "";
+      if (typeof onChange === "function") onChange(api);
+    }
+
+    function readWidget() {
+      if (!widget) return;
+      try {
+        var widgetState = widget.getState();
+        var widgetResponse = widget.getResponse();
+        notify(widgetState, widgetState === "completed" ? widgetResponse : "");
+      } catch (_) {
+        notify("error", "");
+      }
+    }
+
+    function listen(name, handler) {
+      element.addEventListener(name, handler);
+      listeners.push([name, handler]);
+    }
+
+    function connect() {
+      widget = element && element.frcWidget;
+      if (!widget || typeof widget.getState !== "function" || typeof widget.getResponse !== "function") return false;
+      listen("frc:widget.complete", readWidget);
+      listen("frc:widget.expire", function () { notify("expired", ""); });
+      listen("frc:widget.error", function () { notify("error", ""); });
+      listen("frc:widget.reset", function () { notify("reset", ""); });
+      readWidget();
+      return true;
+    }
+
+    var api = {
+      isSolved: function () { return state === "completed" && validResponse(response); },
+      getResponse: function () { return api.isSolved() ? response : ""; },
+      getState: function () { return state; },
+      focus: function () { if (element) element.focus(); },
+      reset: function () {
+        response = "";
+        if (widget && typeof widget.reset === "function") {
+          try { widget.reset(); } catch (_) { notify("error", ""); }
+        } else {
+          notify("reset", "");
+        }
+      },
+      destroy: function () {
+        listeners.forEach(function (item) { element.removeEventListener(item[0], item[1]); });
+        listeners = [];
+      }
+    };
+
+    if (!element) {
+      notify("missing", "");
+      return api;
+    }
+
+    var attempts = 0;
+    (function waitForWidget() {
+      if (connect()) return;
+      attempts += 1;
+      if (attempts >= 40) {
+        notify("script-missing", "");
+        return;
+      }
+      root.setTimeout(waitForWidget, 50);
+    })();
+    return api;
+  }
+
+  root.AgentumCaptcha = { attach: attach, validResponse: validResponse };
+})(typeof window !== "undefined" ? window : globalThis);

@@ -17,17 +17,21 @@
         { "name": "hero_title", "type": "string", "label": "Hero title", "maxLength": 200 },
         { "name": "hero_sub", "type": "text", "label": "Hero subtitle", "maxLength": 500 },
         { "name": "og_image", "type": "string", "label": "Social image path", "maxLength": 300 },
-        { "name": "sichtbar", "type": "boolean", "label": "Öffentlich sichtbar", "default": true },
         { "name": "noindex", "type": "boolean", "label": "Hide from search engines", "default": false },
         { "name": "sitemap", "type": "boolean", "label": "Include in sitemap", "default": true },
+        { "name": "kopfbild.bild", "type": "string", "label": "Header image path", "help": "Local image path, for example /images/header.jpg. Leave empty to show no header image." },
+        { "name": "kopfbild.alt", "type": "string", "label": "Header image alternative text", "help": "Describe informative images; leave empty only when the image is decorative." },
+        { "name": "kopfbild.fokus.desktop.x", "type": "integer", "label": "Header focus desktop horizontal", "help": "0 = left, 100 = right. Leave empty to inherit 50.", "min": 0, "max": 100 },
+        { "name": "kopfbild.fokus.desktop.y", "type": "integer", "label": "Header focus desktop vertical", "help": "0 = top, 100 = bottom. Leave empty to inherit 50.", "min": 0, "max": 100 },
+        { "name": "kopfbild.fokus.tablet.x", "type": "integer", "label": "Header focus tablet horizontal", "help": "0 = left, 100 = right. Leave empty to inherit desktop.", "min": 0, "max": 100 },
+        { "name": "kopfbild.fokus.tablet.y", "type": "integer", "label": "Header focus tablet vertical", "help": "0 = top, 100 = bottom. Leave empty to inherit desktop.", "min": 0, "max": 100 },
+        { "name": "kopfbild.fokus.mobil.x", "type": "integer", "label": "Header focus mobile horizontal", "help": "0 = left, 100 = right. Leave empty to inherit tablet.", "min": 0, "max": 100 },
+        { "name": "kopfbild.fokus.mobil.y", "type": "integer", "label": "Header focus mobile vertical", "help": "0 = top, 100 = bottom. Leave empty to inherit tablet.", "min": 0, "max": 100 },
         { "name": "body", "type": "markdown", "label": "Content", "toolbar": ["bold", "italic", "bulletList", "heading4", "link"] }
       ]
     },
     "assets": {
       "writable": ["assets/images", "assets/downloads"]
-    },
-    "standardFields": {
-      "visibility": { "name": "sichtbar", "type": "boolean", "label": "Öffentlich sichtbar", "default": true }
     },
     "collections": {},
     "branding": {
@@ -99,6 +103,8 @@
           "additionalProperties": true
         },
         "form": { "type": "object" },
+        "secure_form": { "type": "object" },
+        "extra_css": { "type": "array", "items": { "type": "string" } },
         "collections": { "type": "array", "items": { "type": "string" } }
       },
       "additionalProperties": true
