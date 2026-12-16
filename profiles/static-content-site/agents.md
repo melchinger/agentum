@@ -9,7 +9,7 @@ as static files.
   and ordinary Markdown only, without raw HTML or task lists. Quote YAML 1.1-like strings
   (`on`, `off`, `yes`, `no`). Form configuration belongs under `form:` in front matter;
   `templates/contact-form.js` owns its markup. New pages and assets remain a Git task.
-- **SCM onboarding:** set `contentDir=content`, `buildCommand=npm run build`, and `buildDir=dist`. Configure editorial URLs in SCM administration, not the content schema. A protected SSM staging domain must set `npm run build:staging` externally because current SCM cannot auto-configure a differing staging command; noindex is not access control.
+- **SCM onboarding:** set `contentDir=content`, `buildCommand=npm run build`, and `buildDir=dist`. Configure editorial URLs in SCM administration, not the content schema. SCM versions supporting `stagingBuildCommand` can set it to `npm run build:staging` when onboarding a new website; if omitted, staging uses `buildCommand`. Older SCM versions and existing SSM domains require a manual configuration update in SSM. Staging access protection remains the operator's responsibility; noindex is not access control.
 - **Contact/mail is a pluggable strategy** (exactly one, they are mutually exclusive):
   - `static-mail-gateway` — form posts JSON to a central mail-gateway endpoint implementing
     the documented `{ to, subject, body, fromName }` / `{ success: true }` contract. Works on
